@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from typer.testing import CliRunner
 
 from bcb_sgs_fetcher import plugin
+
+_ANSI_AJUDA = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _sem_ansi(texto: str) -> str:
+    """Ajuda sem cores nem quebras: o Rich do CI colore e quebra os nomes das opções."""
+    return "".join(_ANSI_AJUDA.sub("", texto).split())
+
 
 runner = CliRunner()
 
@@ -108,7 +117,7 @@ def _resumo(tmp_path, *args: str):
 
 def test_series_sync_anuncia_summary_json_na_ajuda() -> None:
     result = runner.invoke(plugin.app, ["series", "sync", "--help"])
-    assert "--summary-json" in result.output
+    assert "--summary-json" in _sem_ansi(result.output)
 
 
 def test_summary_json_parcial_lista_serie_e_causa(monkeypatch, tmp_path) -> None:
