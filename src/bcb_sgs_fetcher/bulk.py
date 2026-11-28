@@ -997,6 +997,7 @@ def fetch_data_bulk(
     on_progress: (Callable[[int, int, int, int, int], None] | None) = None,
     on_finish: Callable[[int, str], None] | None = None,
     on_file_progress: Callable[[int, int, int], None] | None = None,
+    failures: list[tuple[str, str]] | None = None,
 ) -> tuple[int, int]:
     """Fetch time-series data for many series concurrently.
 
@@ -1007,8 +1008,11 @@ def fetch_data_bulk(
     ``client`` is safe across threads because ``HttpClient`` opens a fresh
     connection per request and already retries 408/429/5xx.
 
-    Empty results are counted as *skipped* (many series are legitimately
-    empty) and no file is written.
+    Empty results (the API answered "no data") are counted as *skipped*
+    (many series are legitimately empty) and no file is written. Any fetch
+    error, including one in the middle of a daily backfill, counts the
+    series as *failed* and writes nothing: a truncated series is never
+    saved as a complete snapshot.
 
     ``KeyboardInterrupt`` (Ctrl+C) cancels gracefully: pending series are
     dropped, in-flight ones (including daily backfills) stop at the next
@@ -1028,6 +1032,9 @@ def fetch_data_bulk(
         on_progress: Callback for overall progress updates.
         on_finish: Callback for when a series finishes processing.
         on_file_progress: Callback for file download progress.
+        failures: Optional list that receives one ``(series_id, cause)``
+            pair per failed series (the cause is the exception class and
+            message), for the caller's summary.
 
     Returns:
         tuple[int, int]: ``(successful, failed)`` counts.
@@ -1047,6 +1054,7 @@ def fetch_data_bulk(
             return
         if on_start is not None:
             on_start(series_id)
+        cause = ""
         if skip_existing and storage.snapshot_exists_for_date(
             output, series_id, snapshot_date
         ):
@@ -1079,9 +1087,17 @@ def fetch_data_bulk(
                     logger.warning("Nenhum dado para série %d", series_id)
                     outcome = "skipped"
             except Exception as exc:
-                logger.error("Falha ao baixar série %d: %s", series_id, exc)
+                logger.error(
+                    "Falha ao baixar série %d (nada gravado): %s: %s",
+                    series_id,
+                    type(exc).__name__,
+                    exc,
+                )
                 outcome = "failed"
+                cause = f"{type(exc).__name__}: {exc}"[:500]
         with lock:
+            if outcome == "failed" and failures is not None:
+                failures.append((str(series_id), cause))
             counters[outcome] += 1
             counters["processed"] += 1
             if on_progress is not None:

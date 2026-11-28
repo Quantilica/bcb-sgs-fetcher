@@ -227,6 +227,65 @@ def test_fetch_data_bulk_empty_counts_as_skipped(tmp_path):
     assert storage.latest_series_file(tmp_path, 1) is None
 
 
+def _fast_client(handler) -> SgsDataClient:
+    """Client whose HTTP retries (5xx, timeouts) do not wait."""
+    client = SgsDataClient(transport=httpx2.MockTransport(handler))
+    client.client.retry_base_delay = 0.0
+    client.client.jitter = 0.0
+    client.client._sleep = lambda _s: None
+    return client
+
+
+def test_fetch_data_bulk_error_mid_backfill_is_failure_not_snapshot(tmp_path, caplog):
+    """An HTTP error mid-backfill must not save a partial series."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        url = str(request.url)
+        if "/ultimos/20" in url:
+            payload = [{"data": "05/03/2024", "valor": "5.5"}]
+        elif "dataInicial=01/01/2023" in url:
+            payload = [{"data": "15/06/2023", "valor": "5.0"}]
+        else:
+            return httpx2.Response(403, content=b"blocked")
+        return httpx2.Response(
+            200,
+            content=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    seen: dict[str, int] = {}
+
+    def on_progress(processed, total, ok, failed, skipped):
+        seen.update(ok=ok, failed=failed, skipped=skipped)
+
+    with _fast_client(handler) as client:
+        with caplog.at_level("ERROR"):
+            ok, failed = fetch_data_bulk(
+                {7: "D"},
+                client,
+                tmp_path,
+                workers=1,
+                sleeptime=0,
+                on_progress=on_progress,
+            )
+
+    assert (ok, failed) == (0, 1)
+    assert seen == {"ok": 0, "failed": 1, "skipped": 0}
+    assert storage.latest_series_file(tmp_path, 7) is None
+    assert any("série 7" in r.getMessage() for r in caplog.records)
+
+
+def test_fetch_data_bulk_timeout_is_failure(tmp_path):
+    def boom(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out", request=request)
+
+    with _fast_client(boom) as client:
+        ok, failed = fetch_data_bulk({7: "M"}, client, tmp_path, workers=1, sleeptime=0)
+
+    assert (ok, failed) == (0, 1)
+    assert storage.latest_series_file(tmp_path, 7) is None
+
+
 def test_fetch_data_bulk_daily_uses_backfill(tmp_path):
     def payload_for(sid, url):
         if "/ultimos/20" in url:
@@ -236,7 +295,7 @@ def test_fetch_data_bulk_daily_uses_backfill(tmp_path):
             ]
         if "dataInicial=01/01/2023" in url:
             return [{"data": "15/06/2023", "valor": "5.0"}]
-        return {"error": "no data"}  # not a list -> stops the loop
+        return []  # no data -> stops the loop
 
     handler, calls = _handler_by_id(payload_for)
     transport = httpx2.MockTransport(handler)
@@ -333,11 +392,16 @@ def test_sync_rejects_series_id_and_ids_file_together(tmp_path):
     assert exc_info.value.code == 1
 
 
-def test_sync_defaults_to_all_and_warns_when_empty(tmp_path, capsys):
-    # No sources, empty catalog dir -> no error, just a warning + return.
-    assert _run_cli(
-        ["series", "sync", "-o", str(tmp_path), "--catalog-dir", str(tmp_path)]
-    ) in (0, None)
+def test_sync_defaults_to_all_and_fails_when_empty(tmp_path, capsys):
+    # No sources, empty catalog dir -> nothing to download is an error (exit 1)
+    # that says how to generate the catalog, never a silent exit 0.
+    assert (
+        _run_cli(
+            ["series", "sync", "-o", str(tmp_path), "--catalog-dir", str(tmp_path)]
+        )
+        == 1
+    )
+    assert "catalogo sync" in capsys.readouterr().out
 
 
 # --- scraped-page validation / session-expiry resilience ------------------

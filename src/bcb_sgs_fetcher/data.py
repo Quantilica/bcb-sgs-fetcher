@@ -19,7 +19,7 @@ from typing import Literal
 
 import httpx2
 from quantilica.core.exceptions import FetchError
-from quantilica.core.http import HttpClient
+from quantilica.core.http import HttpClient, HttpStatusError
 
 from . import logger
 from .models import SeriesPoint
@@ -66,6 +66,11 @@ def _get_json(
     return data
 
 
+def _is_not_found(exc: BaseException) -> bool:
+    """True only for the HTTP 404 the API uses for "no data here"."""
+    return isinstance(exc, HttpStatusError) and exc.status_code == 404
+
+
 def _parse_point(raw: dict[str, str | None], series_id: int) -> SeriesPoint | None:
     """Convert a raw API record into a :class:`SeriesPoint`."""
     try:
@@ -108,10 +113,11 @@ def get_daily_series(
     2. Walk backwards year by year requesting the full Jan 1 — Dec 31
        window, accumulating points until the series start is reached.
 
-    The API signals "before the series start" with an HTTP 404 (raising
-    :class:`~quantilica.core.exceptions.FetchError`); an unexpected
-    payload raises :class:`ValueError`; both end the walk and the points
-    collected so far are returned. ``_MIN_DAILY_YEAR`` is a crash guard.
+    The API signals "before the series start" with an HTTP 404 or an empty
+    list; only those end the walk, and the points collected so far are
+    returned. Any other failure (5xx, timeout, unexpected payload, invalid
+    JSON) propagates: a series cut short must never look complete.
+    ``_MIN_DAILY_YEAR`` is a crash guard.
 
     When *should_stop* returns ``True`` the backward walk halts, so a
     long backfill can be cancelled responsively (checked once per year).
@@ -140,8 +146,10 @@ def get_daily_series(
         )
         try:
             data_in_interval = _get_json(url=url, client=client, progress=progress)
-        except (ValueError, FetchError):
-            break
+        except FetchError as e:
+            if _is_not_found(e):
+                break  # before the series start
+            raise
         if not data_in_interval:
             break
         raw_points.extend(data_in_interval)
@@ -173,6 +181,11 @@ def fetch_series_data(
             retroactive strategy in :func:`get_daily_series`.
         should_stop: Optional predicate; when it returns ``True`` a daily
             backfill stops early (see :func:`get_daily_series`).
+
+    Returns an empty list only when the API says there is no data (HTTP
+    404 or an empty list). Any other failure raises
+    (:class:`~quantilica.core.exceptions.FetchError`, :class:`ValueError`
+    for an unexpected payload, or the transport's timeout error).
     """
     logger.info("Fetching data series %s", series_id)
     if frequency_acronym == "D" and period == "all":
@@ -186,8 +199,10 @@ def fetch_series_data(
     url = get_url(series_id=series_id, period=period)
     try:
         raw = _get_json(url=url, client=client, progress=progress)
-    except (ValueError, FetchError) as e:
-        logger.warning("Error fetching data for series %s: %s", series_id, e)
+    except FetchError as e:
+        if not _is_not_found(e):
+            raise
+        logger.warning("No data for series %s (HTTP 404): %s", series_id, e)
         return []
     parsed = (_parse_point(p, series_id) for p in raw)
     return [p for p in parsed if p is not None]

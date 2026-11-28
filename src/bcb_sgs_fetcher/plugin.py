@@ -11,6 +11,7 @@ from typing import Annotated
 
 import typer
 from quantilica.cli.sdk import FetcherApp
+from quantilica.cli.summary import SummaryRecorder
 from quantilica.cli.ui import (
     get_console,
     make_batch_progress,
@@ -18,6 +19,7 @@ from quantilica.cli.ui import (
 )
 from quantilica.core.registry import FetcherInfo
 from quantilica.core.sync import FreshnessPolicy
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import (
     MofNCompleteColumn,
@@ -92,8 +94,10 @@ console = get_console()
 # Mesmo contrato do ``sync`` do ``FetcherApp`` (quantilica-cli >= 0.19.0,
 # ``EXIT_SYNC_PARTIAL``): 3 = parte das séries baixou e parte falhou; 1 = nenhuma
 # baixou; 0 = sem falhas. Definido aqui para não exigir a versão nova do host.
-# Vale para ``series sync``; ``catalogo sync`` (o job mensal do cron) tolera
-# falhas de metadados por desenho e não muda.
+# Vale para ``series sync``. ``catalogo sync`` tolera falhas de metadados por
+# desenho (passo 4: série sem metadados não derruba a rodada, a próxima com
+# ``--skip-existing`` repete), mas falha dos passos 1 e 2 (árvore de grupos e
+# séries desativadas) deixa o conjunto incompleto e sai com 3 (ou 1).
 EXIT_SYNC_PARTIAL = 3
 
 
@@ -163,12 +167,51 @@ def fetch(
         typer.Option("--sleeptime", help="Pausa (s) por worker após cada série"),
     ] = 0.5,
     verbose: Annotated[bool, typer.Option("--verbose", help="Logs detalhados")] = False,
+    summary_json: Annotated[
+        Path | None,
+        typer.Option(
+            "--summary-json",
+            help="Grava ao final um resumo JSON da coleta (total, baixadas, "
+            "falhas e a causa de cada uma), no formato do 'sync' do host.",
+        ),
+    ] = None,
 ) -> None:
     """Baixar dados de todas as séries (padrão), de uma ou de uma lista."""
     setup_rich_logging(verbose, console=console)
+    with SummaryRecorder(
+        summary_json, fetcher=fetcher_app.name, command="sync"
+    ) as recorder:
+        _run_series_sync(
+            recorder,
+            series_id=series_id,
+            output=output,
+            frequency=frequency,
+            period=period,
+            ids_file=ids_file,
+            catalog_dir=catalog_dir,
+            skip_existing=skip_existing,
+            workers=workers,
+            sleeptime=sleeptime,
+        )
 
+
+def _run_series_sync(
+    recorder: SummaryRecorder,
+    *,
+    series_id: int | None,
+    output: Path,
+    frequency: str | None,
+    period: str,
+    ids_file: Path | None,
+    catalog_dir: Path | None,
+    skip_existing: bool,
+    workers: int,
+    sleeptime: float,
+) -> None:
+    """Corpo do ``series sync``: preenche ``recorder`` e sai conforme o contrato."""
     if series_id is not None and ids_file is not None:
         console.print("[red]Erro:[/red] use series_id OU --ids-file, não ambos.")
+        recorder.error = "series_id e --ids-file são excludentes"
         raise typer.Exit(code=1)
 
     cat_dir = catalog_dir or storage.get_data_dir(output, dt.date.today())
@@ -179,13 +222,21 @@ def fetch(
         frequency=frequency,
     )
     if not series_freqs:
-        console.print(
-            f"[yellow]Nenhuma série em {cat_dir}.[/yellow] Rode"
-            " 'catalogo sync' primeiro ou informe series_id/--ids-file."
+        # Sem catálogo do mês não há o que baixar: não é "tudo em dia", é
+        # um sync que não fez nada. Saída 1 para quem agenda perceber.
+        mensagem = (
+            f"Nenhuma série encontrada em {cat_dir}. Gere o catálogo do mês com"
+            " 'catalogo sync' (ou informe series_id, --ids-file ou --catalog-dir)."
         )
-        return
+        logger.error(mensagem)
+        console.print(f"[red]Erro:[/red] {escape(mensagem)}")
+        recorder.error = mensagem
+        recorder.total = 0
+        raise typer.Exit(code=1)
 
+    recorder.total = len(series_freqs)
     skipped_total = [0]
+    failures: list[tuple[str, str]] = []
     try:
         import threading
 
@@ -266,15 +317,24 @@ def fetch(
                     on_progress=on_progress,
                     on_finish=on_finish,
                     on_file_progress=on_file_progress,
+                    failures=failures,
                 )
     except KeyboardInterrupt:
         console.print("\n[yellow]Cancelado pelo usuário.[/yellow]")
+        recorder.interrupted = True
         raise typer.Exit(code=130) from None
 
+    recorder.succeeded = successful + skipped_total[0]
+    recorder.errors = failures + [
+        ("(não identificada)", "falha sem detalhe")
+        for _ in range(failed_count - len(failures))
+    ]
     if failed_count:
         console.print(
             f"[yellow]⚠[/yellow]  {successful} OK · [red]{failed_count} falha(s)[/red]"
         )
+        for sid, causa in failures:
+            console.print(f"  [red]✗[/red] série {escape(sid)}: {escape(causa)}")
     else:
         console.print(
             f"[green]✓[/green]  [bold]{successful}[/bold]"
@@ -647,6 +707,20 @@ def pipeline_cmd(
     data_dir = storage.get_data_dir(output, dt.date.today())
 
     results: dict[str, str] = {}
+    # Falha dos passos 1 e 2 deixa o catálogo incompleto: vira código de saída
+    # diferente de 0 no fim (diferente da falha de metadados do passo 4).
+    step_errors: dict[str, str] = {}
+
+    def _step_failed(step: str, exc: Exception) -> None:
+        causa = f"{type(exc).__name__}: {exc}"
+        step_errors[step] = causa
+        results[step] = f"[red]✗ {escape(causa)}[/red]"
+        logger.error(
+            "catalogo sync: o passo '%s' falhou (%s); o catálogo do mês pode "
+            "estar incompleto.",
+            step,
+            causa,
+        )
 
     # --- Passo 1 ---
     console.print(Rule("[bold]Passo 1/4: Árvore de grupos[/bold]"))
@@ -687,7 +761,7 @@ def pipeline_cmd(
                 )
                 results["Árvore de grupos"] = "[green]✓[/green]"
             except Exception as exc:
-                results["Árvore de grupos"] = f"[red]✗ {exc}[/red]"
+                _step_failed("Árvore de grupos", exc)
 
     # --- Passo 2 ---
     console.print(Rule("[bold]Passo 2/4: Séries desativadas[/bold]"))
@@ -709,7 +783,7 @@ def pipeline_cmd(
                 )
                 results["Séries desativadas"] = "[green]✓[/green]"
             except Exception as exc:
-                results["Séries desativadas"] = f"[red]✗ {exc}[/red]"
+                _step_failed("Séries desativadas", exc)
 
     # --- Passo 3 ---
     console.print(Rule("[bold]Passo 3/4: Extração de IDs[/bold]"))
@@ -720,6 +794,11 @@ def pipeline_cmd(
             f"[red]Erro:[/red] Nenhum ID extraído de [dim]{data_dir}[/dim]"
             " — verifique erros de conteúdo/sessão nos passos 1 e 2 acima"
             " e rode 'catalogo sync' novamente."
+        )
+        logger.error(
+            "catalogo sync: nenhum ID extraído de %s%s",
+            data_dir,
+            f" (passos com falha: {', '.join(step_errors)})" if step_errors else "",
         )
         raise typer.Exit(code=1)
     ids_file = data_dir / "ids.txt"
@@ -879,6 +958,17 @@ def pipeline_cmd(
             "no mesmo mês para continuar de onde parou."
         )
         raise typer.Exit(code=interrupted_exit_code(successful))
+
+    if step_errors:
+        # O resto seguiu com o conjunto incompleto: parcial (3) se algo foi
+        # baixado ou já estava pronto; 1 se não houve resultado nenhum.
+        progresso = successful + tallies["skipped"] > 0
+        console.print(
+            "[yellow]⚠[/yellow]  Falha nos passos: "
+            f"{escape(', '.join(step_errors))}. O catálogo pode estar "
+            "incompleto; rode 'catalogo sync' de novo."
+        )
+        raise typer.Exit(code=EXIT_SYNC_PARTIAL if progresso else 1)
 
 
 @series_sub.command("search")

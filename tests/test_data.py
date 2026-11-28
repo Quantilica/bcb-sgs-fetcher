@@ -6,7 +6,9 @@ from decimal import Decimal
 
 import httpx2
 import pytest
+from quantilica.core.exceptions import FetchError
 from quantilica.core.http import HttpClient
+from quantilica.core.retry import RetryError
 
 from bcb_sgs_fetcher import (
     SeriesPoint,
@@ -100,9 +102,9 @@ def test_fetch_period_with_data_fim():
     ]
 
 
-def test_unexpected_payload_logs_and_returns_empty():
-    # ``get_json`` returns an error JSON object — fetch_series_data must
-    # swallow the ValueError raised internally and return an empty list.
+def test_unexpected_payload_raises():
+    # ``get_json`` returns an error JSON object: it is not "no data", so
+    # fetch_series_data must raise instead of returning an empty list.
     def handler(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(
             200,
@@ -112,7 +114,8 @@ def test_unexpected_payload_logs_and_returns_empty():
 
     transport = httpx2.MockTransport(handler)
     client = HttpClient(transport=transport)
-    assert fetch_series_data(series_id=1, client=client, period="all") == []
+    with pytest.raises(ValueError):
+        fetch_series_data(series_id=1, client=client, period="all")
 
 
 def test_daily_series_walks_years_backwards():
@@ -120,7 +123,7 @@ def test_daily_series_walks_years_backwards():
 
     The mock answers ``/ultimos/20`` with two points; the first
     historical window returns one extra point; the next returns an
-    empty-but-invalid payload (dict) and stops the loop.
+    empty list and stops the loop.
     """
     calls: list[str] = []
 
@@ -135,12 +138,11 @@ def test_daily_series_walks_years_backwards():
         elif "dataInicial=01/01/2023" in url:
             payload = [{"data": "15/06/2023", "valor": "5.0"}]
         else:
-            # Anything earlier than 2023 → API returns malformed payload
-            # (a dict instead of a list), which `_get_json` rejects with
-            # `ValueError` and the loop terminates.
+            # Anything earlier than 2023 → no data (empty list) and the
+            # loop terminates.
             return httpx2.Response(
                 200,
-                content=json.dumps({"error": "no data"}).encode(),
+                content=b"[]",
                 headers={"Content-Type": "application/json"},
             )
         return httpx2.Response(
@@ -197,6 +199,128 @@ def test_daily_series_stops_on_404():
         dt.date(2024, 3, 4),
         dt.date(2023, 6, 15),
     } <= dates
+
+
+def _walk_handler(failure):
+    """Handler where the 2023 window answers 200 and older windows ``failure``."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        url = str(request.url)
+        if "/ultimos/20" in url:
+            payload = [{"data": "05/03/2024", "valor": "5.5"}]
+        elif "dataInicial=01/01/2023" in url:
+            payload = [{"data": "15/06/2023", "valor": "5.0"}]
+        else:
+            return failure(request)
+        return httpx2.Response(
+            200,
+            content=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    return handler
+
+
+_FAILURES = (FetchError, RetryError)
+
+
+def _fast_client(handler) -> SgsDataClient:
+    """Client whose HTTP retries (5xx, timeouts) do not wait."""
+    client = SgsDataClient(transport=httpx2.MockTransport(handler))
+    client.client.retry_base_delay = 0.0
+    client.client.jitter = 0.0
+    client.client._sleep = lambda _s: None
+    return client
+
+
+def test_daily_series_empty_list_ends_walk():
+    """An empty list is the other "no data here" answer: walk ends cleanly."""
+    handler = _walk_handler(
+        lambda request: httpx2.Response(
+            200, content=b"[]", headers={"Content-Type": "application/json"}
+        )
+    )
+    with SgsDataClient(transport=httpx2.MockTransport(handler)) as client:
+        points = client.fetch_series_data(
+            series_id=1, period="all", frequency_acronym="D"
+        )
+    assert dt.date(2023, 6, 15) in {p.date for p in points}
+
+
+@pytest.mark.parametrize("status", [403, 500, 501, 503])
+def test_daily_series_5xx_mid_walk_propagates(status):
+    """A 5xx in the middle of the walk is a failure, not the series start."""
+    handler = _walk_handler(lambda request: httpx2.Response(status, content=b"err"))
+    with _fast_client(handler) as client:
+        with pytest.raises(_FAILURES):
+            client.fetch_series_data(series_id=1, period="all", frequency_acronym="D")
+
+
+def test_daily_series_timeout_mid_walk_propagates():
+    """A timeout in the middle of the walk is a failure, not the series start."""
+
+    def boom(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out", request=request)
+
+    handler = _walk_handler(boom)
+    with _fast_client(handler) as client:
+        with pytest.raises(_FAILURES):
+            client.fetch_series_data(series_id=1, period="all", frequency_acronym="D")
+
+
+def test_daily_series_invalid_json_mid_walk_propagates():
+    """A 200 with an HTML/garbage body (e.g. a firewall page) is a failure."""
+    handler = _walk_handler(
+        lambda request: httpx2.Response(
+            200,
+            content=b"<html>blocked</html>",
+            headers={"Content-Type": "application/json"},
+        )
+    )
+    with _fast_client(handler) as client:
+        with pytest.raises(_FAILURES):
+            client.fetch_series_data(series_id=1, period="all", frequency_acronym="D")
+
+
+def test_daily_series_unexpected_payload_mid_walk_propagates():
+    """A 200 with a non-list body is not "no data": it raises."""
+    handler = _walk_handler(
+        lambda request: httpx2.Response(
+            200,
+            content=json.dumps({"error": "x"}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+    )
+    with SgsDataClient(transport=httpx2.MockTransport(handler)) as client:
+        with pytest.raises(ValueError):
+            client.fetch_series_data(series_id=1, period="all", frequency_acronym="D")
+
+
+@pytest.mark.parametrize("status", [403, 500, 501, 503])
+def test_non_daily_5xx_propagates(status):
+    """Only 404 means "no data"; a 5xx must not become an empty series."""
+    with _fast_client(
+        lambda request: httpx2.Response(status, content=b"err")
+    ) as client:
+        with pytest.raises(_FAILURES):
+            client.fetch_series_data(series_id=42, period="all")
+
+
+def test_non_daily_timeout_propagates():
+
+    def boom(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out", request=request)
+
+    with _fast_client(boom) as client:
+        with pytest.raises(_FAILURES):
+            client.fetch_series_data(series_id=42, period="all")
+
+
+def test_non_daily_unexpected_payload_propagates():
+    transport = httpx2.MockTransport(_handler_json({"error": "x"}))
+    with SgsDataClient(transport=transport) as client:
+        with pytest.raises(ValueError):
+            client.fetch_series_data(series_id=42, period="all")
 
 
 def test_non_daily_404_returns_empty():

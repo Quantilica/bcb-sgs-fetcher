@@ -416,6 +416,49 @@ def test_catalogo_sync_tolera_falhas_de_metadados_como_antes(monkeypatch, tmp_pa
     assert _sync(tmp_path).exit_code == 0
 
 
+def _quebra(mensagem):
+    def fake(*a, **kw):
+        raise RuntimeError(mensagem)
+
+    return fake
+
+
+@pytest.mark.parametrize(
+    ("passo", "funcao"),
+    [
+        ("Árvore de grupos", "fetch_arvore_grupos"),
+        ("Séries desativadas", "fetch_series_desativadas"),
+    ],
+)
+def test_catalogo_sync_falha_dos_passos_1_ou_2_sai_com_3(
+    monkeypatch, tmp_path, passo, funcao
+):
+    """O resto seguiu com o conjunto incompleto: parcial (3), com a causa no log."""
+    _patch_pipeline(monkeypatch, lambda *a, **kw: (3, 0))
+    monkeypatch.setattr(plugin.bulk, funcao, _quebra("servidor fora do ar"))
+    erros: list[str] = []
+    monkeypatch.setattr(
+        plugin.logger, "error", lambda msg, *args: erros.append(msg % args)
+    )
+    result = _sync(tmp_path)
+    assert result.exit_code == plugin.EXIT_SYNC_PARTIAL == 3, result.output
+    assert passo in result.output
+    assert any(passo in e and "servidor fora do ar" in e for e in erros)
+
+
+def test_catalogo_sync_falha_do_passo_1_sem_resultado_sai_com_1(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch, lambda *a, **kw: (0, 3))
+    monkeypatch.setattr(plugin.bulk, "fetch_arvore_grupos", _quebra("x"))
+    assert _sync(tmp_path).exit_code == 1
+
+
+def test_catalogo_sync_falha_do_passo_1_sem_ids_sai_com_1(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch, lambda *a, **kw: (0, 0))
+    monkeypatch.setattr(plugin.bulk, "fetch_arvore_grupos", _quebra("x"))
+    monkeypatch.setattr(plugin.bulk, "extract_ids_from_data_dir", lambda d: [])
+    assert _sync(tmp_path).exit_code == 1
+
+
 def test_catalogo_sync_interrompido_com_progresso_sai_com_3(monkeypatch, tmp_path):
     def fake(*a, **kw):
         kw["stop_event"].set()

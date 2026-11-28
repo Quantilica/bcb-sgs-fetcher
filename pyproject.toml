@@ -55,8 +55,9 @@ dev = [
     # Só para os testes: tests/test_cli.py e tests/test_bulk.py exercitam a
     # CLI via plugin Typer. Nunca em [project].dependencies — o plugin consome
     # o que o host já traz. Piso = 0.10.0, primeira versão com
-    # CheckPlan/check/from-plan.
-    "quantilica-cli>=0.17.0",
+    # CheckPlan/check/from-plan. O --summary-json do series sync usa
+    # quantilica.cli.summary (0.27.0).
+    "quantilica-cli>=0.27.0",
     "typer>=0.15.0",
     "rich>=13.0.0",
 ]

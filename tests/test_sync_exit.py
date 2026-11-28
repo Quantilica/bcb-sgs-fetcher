@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from typer.testing import CliRunner
 
@@ -70,3 +72,79 @@ def test_serie_pulada_conta_como_sucesso(monkeypatch, tmp_path) -> None:
         plugin.app, ["series", "sync", "--skip-existing", "-o", str(tmp_path)]
     )
     assert result.exit_code == 0, result.output
+
+
+def test_series_sync_sem_catalogo_do_mes_sai_com_1(monkeypatch, tmp_path) -> None:
+    """Sem catálogo (nem series_id/--ids-file) não há o que baixar: erro, não 0."""
+    erros: list[str] = []
+    monkeypatch.setattr(
+        plugin.logger, "error", lambda msg, *args: erros.append(msg % args)
+    )
+    result = runner.invoke(plugin.app, ["series", "sync", "-o", str(tmp_path)])
+    assert result.exit_code == 1, result.output
+    assert "catalogo sync" in result.output
+    assert any("catalogo sync" in e for e in erros)
+
+
+# --- --summary-json (mesmo contrato do ``sync`` do host) ----------------------
+
+
+def _resumo(tmp_path, *args: str):
+    arq = tmp_path / "resumo.json"
+    result = runner.invoke(
+        plugin.app,
+        [
+            "series",
+            "sync",
+            "-o",
+            str(tmp_path / "out"),
+            "--summary-json",
+            str(arq),
+            *args,
+        ],
+    )
+    return result, json.loads(arq.read_text(encoding="utf-8"))
+
+
+def test_series_sync_anuncia_summary_json_na_ajuda() -> None:
+    result = runner.invoke(plugin.app, ["series", "sync", "--help"])
+    assert "--summary-json" in result.output
+
+
+def test_summary_json_parcial_lista_serie_e_causa(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(
+        plugin.bulk, "build_series_freqs", lambda **kw: {1: "D", 2: "D", 3: "M"}
+    )
+    monkeypatch.setattr(plugin, "SgsDataClient", _FakeClient)
+
+    def fake_bulk(series_freqs, client, output, **kw):
+        kw["failures"].append(("2", "FetchError: HTTP 403 while fetching x"))
+        kw["on_progress"](3, 3, 1, 1, 1)
+        return 1, 1
+
+    monkeypatch.setattr(plugin.bulk, "fetch_data_bulk", fake_bulk)
+    result, resumo = _resumo(tmp_path)
+    assert result.exit_code == 3, result.output
+    assert resumo["status"] == "partial"
+    assert resumo["exit_code"] == 3
+    assert resumo["fetcher"] == "bcb-sgs"
+    assert (resumo["total"], resumo["succeeded"], resumo["failed"]) == (3, 2, 1)
+    assert resumo["errors"] == [
+        {"id": "2", "message": "FetchError: HTTP 403 while fetching x"}
+    ]
+    assert "série 2" in result.output
+
+
+def test_summary_json_sucesso(monkeypatch, tmp_path) -> None:
+    _patch(monkeypatch, 2, 0)
+    result, resumo = _resumo(tmp_path)
+    assert result.exit_code == 0, result.output
+    assert resumo["status"] == "success"
+    assert resumo["errors"] == []
+
+
+def test_summary_json_sem_catalogo_registra_o_motivo(tmp_path) -> None:
+    result, resumo = _resumo(tmp_path)
+    assert result.exit_code == 1, result.output
+    assert resumo["status"] == "failed"
+    assert "catalogo sync" in resumo["error"]

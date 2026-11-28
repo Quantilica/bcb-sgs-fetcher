@@ -185,6 +185,17 @@ mesmo dia **não sobrescreve** a anterior). `--skip-existing` pula séries que j
 têm um snapshot do dia. Use `--period latest` para baixar só as últimas 20
 observações.
 
+Sem nenhuma série para baixar (catálogo do
+mês ausente e sem `series_id`/`--ids-file`) o comando sai com código `1`.
+Série que falha (erro HTTP, tempo esgotado, resposta inesperada) conta como falha,
+não grava nada e é listada com a causa no fim; o código de saída é `3` se parte
+baixou e `1` se nenhuma baixou. `--summary-json ARQUIVO` grava o resumo da coleta
+em JSON (formato do `sync` do `quantilica-cli`).
+
+Em `catalogo sync`, falha do passo 1 (árvore de grupos) ou do passo 2 (séries
+desativadas) faz o comando sair com `3` (ou `1` sem resultado): o catálogo ficou
+incompleto.
+
 ## API Python
 
 ### Navegar a árvore de grupos

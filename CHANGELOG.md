@@ -5,6 +5,26 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Adicionado
+
+- `series sync --summary-json ARQUIVO`: grava ao final o resumo da coleta no formato do `sync` do `quantilica-cli` (`schema_version` 1: `total`, `succeeded` (inclui as séries puladas), `failed` e `errors` com o id e a causa de cada série que falhou; `error` com o motivo quando não há catálogo). A opção aparece na ajuda do comando, então o host passa a repassá-la.
+- `fetch_data_bulk(failures=...)`: lista opcional que recebe um par `(id da série, causa)` por série que falhou.
+- Requer, para os testes, `quantilica-cli>=0.27.0` (módulo `quantilica.cli.summary`).
+
+### Alterado
+
+- `series sync` sem nenhuma série para baixar (catálogo do mês ausente e sem `series_id`/`--ids-file`) sai com código `1` e uma mensagem que diz como gerar o catálogo (`catalogo sync`), em vez de avisar e sair com `0`.
+- `catalogo sync`: falha do passo 1 (árvore de grupos) ou do passo 2 (séries desativadas) deixa de ser só um "✗" no resumo com saída `0`. O comando segue com o conjunto incompleto, registra a causa em ERROR e sai com `3` (ou `1` se não houve resultado nenhum, inclusive quando nenhum ID foi extraído). A tolerância a falhas de metadados continua valendo só para o passo 4.
+- `series sync`: o fim do comando lista, uma por linha, o id e a causa de cada série que falhou.
+
+### Corrigido
+
+- Série truncada gravada como completa: no percurso diário ano a ano (`get_daily_series`), qualquer `FetchError` ou `ValueError` encerrava o percurso como se fosse o início da série, e a série era gravada só com os anos já lidos. Agora só o HTTP 404 e a lista vazia encerram o percurso; resposta HTTP de erro (403 de firewall de aplicação, 5xx não repetido, página de manutenção), JSON inválido e corpo que não é lista propagam como falha da série.
+- `fetch_series_data` (séries não diárias e `period="latest"`) devolvia lista vazia para qualquer erro, confundindo falha com "sem dados". Agora só o HTTP 404 devolve `[]` (com aviso em WARNING); os demais erros propagam.
+- `fetch_data_bulk`: com o erro propagando, a série que falha conta como falha (nunca como "skipped"), nada é gravado para ela e a linha de ERROR traz o id, a classe da exceção e a causa.
+
 ## [0.15.0] - 2026-11-19
 
 ### Alterado
