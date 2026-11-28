@@ -323,6 +323,29 @@ def test_non_daily_unexpected_payload_propagates():
             client.fetch_series_data(series_id=42, period="all")
 
 
+def test_daily_series_404_on_initial_call_returns_empty():
+    """A discontinued daily series (404 on /ultimos/20) has no data, not a failure."""
+    calls: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(str(request.url))
+        return httpx2.Response(404, content=b"not found")
+
+    with SgsDataClient(transport=httpx2.MockTransport(handler)) as client:
+        points = client.fetch_series_data(
+            series_id=1, period="all", frequency_acronym="D"
+        )
+    assert points == []
+    assert len(calls) == 1
+
+
+def test_daily_series_non_404_on_initial_call_propagates():
+    handler = lambda request: httpx2.Response(403, content=b"blocked")  # noqa: E731
+    with _fast_client(handler) as client:
+        with pytest.raises(_FAILURES):
+            client.fetch_series_data(series_id=1, period="all", frequency_acronym="D")
+
+
 def test_non_daily_404_returns_empty():
     """A 404 on the plain ``/dados`` endpoint yields no points (not error)."""
 

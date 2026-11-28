@@ -22,6 +22,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Corrigido
 
 - Série truncada gravada como completa: no percurso diário ano a ano (`get_daily_series`), qualquer `FetchError` ou `ValueError` encerrava o percurso como se fosse o início da série, e a série era gravada só com os anos já lidos. Agora só o HTTP 404 e a lista vazia encerram o percurso; resposta HTTP de erro (403 de firewall de aplicação, 5xx não repetido, página de manutenção), JSON inválido e corpo que não é lista propagam como falha da série.
+- Série diária descontinuada: o 404 na consulta inicial (`/ultimos/20`) levantava `HttpStatusError`, ao contrário das séries não diárias e do que a docstring prometia. Agora é "sem dados" (WARNING com o id, devolve `[]`), então a série não conta como falha em toda rodada; os demais erros nessa consulta propagam.
 - `fetch_series_data` (séries não diárias e `period="latest"`) devolvia lista vazia para qualquer erro, confundindo falha com "sem dados". Agora só o HTTP 404 devolve `[]` (com aviso em WARNING); os demais erros propagam.
 - `fetch_data_bulk`: com o erro propagando, a série que falha conta como falha (nunca como "skipped"), nada é gravado para ela e a linha de ERROR traz o id, a classe da exceção e a causa.
 

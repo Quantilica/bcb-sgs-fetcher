@@ -113,7 +113,9 @@ def get_daily_series(
     2. Walk backwards year by year requesting the full Jan 1 — Dec 31
        window, accumulating points until the series start is reached.
 
-    The API signals "before the series start" with an HTTP 404 or an empty
+    A 404 (or an empty list) on the initial ``/ultimos/20`` call means the
+    series has no data: it logs a warning and returns ``[]``. The API
+    signals "before the series start" with an HTTP 404 or an empty
     list; only those end the walk, and the points collected so far are
     returned. Any other failure (5xx, timeout, unexpected payload, invalid
     JSON) propagates: a series cut short must never look complete.
@@ -125,7 +127,13 @@ def get_daily_series(
     raw_points: list[dict[str, str | None]] = []
 
     url = f"{API_BASE_URL}{series_id}/dados/ultimos/20?formato=json"
-    latest = _get_json(url=url, client=client, progress=progress)
+    try:
+        latest = _get_json(url=url, client=client, progress=progress)
+    except FetchError as e:
+        if not _is_not_found(e):
+            raise
+        logger.warning("No data for series %s (HTTP 404): %s", series_id, e)
+        return []
     if not latest:
         return []
     raw_points.extend(latest)
