@@ -10,14 +10,16 @@ Biblioteca Python para download de dados e metadados do **SGS** (Sistema Gerenci
 
 ## Instalação
 
+Via CLI unificada (`quantilica-cli`, recomendado):
+
 ```bash
-pip install bcb-sgs-fetcher
+quantilica install bcb-sgs
 ```
 
-Com [uv](https://github.com/astral-sh/uv):
+Como biblioteca no seu projeto com [uv](https://github.com/astral-sh/uv) (via índice privado):
 
 ```bash
-uv add bcb-sgs-fetcher
+uv add bcb-sgs-fetcher --index https://index.quantilica.com/simple/
 ```
 
 ## Uso Rápido
