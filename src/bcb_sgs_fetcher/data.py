@@ -74,7 +74,10 @@ def _is_not_found(exc: BaseException) -> bool:
 def _parse_point(raw: dict[str, str | None], series_id: int) -> SeriesPoint | None:
     """Convert a raw API record into a :class:`SeriesPoint`."""
     try:
-        point_date = dt.datetime.strptime(raw["data"], "%d/%m/%Y").date()
+        raw_date = raw["data"]
+        if raw_date is None:
+            raise ValueError("campo 'data' ausente")
+        point_date = dt.datetime.strptime(raw_date, "%d/%m/%Y").date()
         data_fim = raw.get("dataFim")
         point_date_end = (
             dt.datetime.strptime(data_fim, "%d/%m/%Y").date() if data_fim else None
@@ -138,7 +141,10 @@ def get_daily_series(
         return []
     raw_points.extend(latest)
 
-    last_date = dt.datetime.strptime(latest[0]["data"], "%d/%m/%Y").date()
+    latest_date = latest[0]["data"]
+    if latest_date is None:
+        raise FetchError(f"Resposta da série {series_id} sem o campo 'data'")
+    last_date = dt.datetime.strptime(latest_date, "%d/%m/%Y").date()
     last_date -= dt.timedelta(days=1)
 
     year = last_date.year - 1

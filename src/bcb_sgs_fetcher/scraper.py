@@ -14,7 +14,7 @@ HTML page). When detected, the session is transparently re-seeded
 """
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from types import TracebackType
 
 import httpx2
@@ -518,7 +518,7 @@ class ScraperClient(HttpClient):
         url: str,
         *,
         params: dict[str, str] | None = None,
-        data: dict[str, str | int] | None = None,
+        data: Mapping[str, str | int] | None = None,
         referer: str | None = None,
     ) -> httpx2.Response:
         """Perform a request with transparent session renewal.
