@@ -109,34 +109,27 @@ def extract_table_data(table: Tag) -> list[GrupoSeriesRow]:
     rows = table.find_all("tr", recursive=False)
     for row in rows:
         if row.has_attr("title"):
-            row_message: str | None = re.sub(r"\s+", " ", row["title"].strip())
+            row_message: str | None = re.sub(r"\s+", " ", str(row["title"]).strip())
         else:
             row_message = None
         row_cells = row.select("td")
         row_values = [re.sub(r"\s+", " ", c.text.strip()) for c in row_cells]
-        row_data: dict[str, str | dt.date | None] = dict(
-            zip(columns_names, row_values, strict=False)
-        )
+        row_data: dict[str, str] = dict(zip(columns_names, row_values, strict=False))
 
         # Skip header rows / empty rows that don't carry a series id.
         if SERIES_ID not in row_data:
             continue
 
-        row_data[SERIES_ID] = int(row_data[SERIES_ID])
-        row_data[START] = dt.datetime.strptime(row_data[START], "%d/%m/%Y").date()
-        row_data[END] = parse_date_ultimo_valor(row_data)
-        row_data[SPECIAL] = row_data.get(SPECIAL) == "S"
-
         rows_out.append(
             GrupoSeriesRow(
-                series_id=row_data[SERIES_ID],
+                series_id=int(row_data[SERIES_ID]),
                 name_index=row_data.get(SERIES_NAME_INDEX),
                 frequency_acronym=row_data.get(FREQUENCY_ACRONYM),
                 unit=row_data.get(UNIT_NAME),
-                start_date=row_data.get(START),
-                end_date=row_data.get(END),
+                start_date=dt.datetime.strptime(row_data[START], "%d/%m/%Y").date(),
+                end_date=parse_date_ultimo_valor(row_data),
                 source=row_data.get(SOURCE),
-                special=row_data.get(SPECIAL),
+                special=row_data.get(SPECIAL) == "S",
                 message=row_message,
             )
         )
@@ -156,7 +149,7 @@ def get_n_pages(soup: BeautifulSoup) -> int:
     n_pages = 1
     for a in soup.find_all("a"):
         href = a.get("href")
-        if not href:
+        if not isinstance(href, str):
             continue
         if m := re.match(r"javascript:getPagina\((\d+)\)", href):
             n_pages = max(n_pages, int(m.group(1)))

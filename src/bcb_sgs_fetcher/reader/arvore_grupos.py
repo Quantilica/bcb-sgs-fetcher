@@ -29,8 +29,11 @@ def _walk_level_items(
                 a = list_a[1]
             else:
                 a = list_a[0]
-            a_href = a.get("href")
+            href = a.get("href")
+            a_href = href if isinstance(href, str) else None
             span = a.find("span", recursive=False)
+            if span is None:
+                raise ValueError(f"Item sem <span> com o nome do tema: {a!r}")
             yield span.text.strip(), a_href, li
             continue
         yield span.text.strip(), None, li
@@ -101,6 +104,8 @@ def extract_arvore_grupos(table: Tag) -> list[ArvoreGrupoLink]:
         if a_text in ("Tabelas especiais", "Expectativas do mercado"):
             continue
         a_href = a["href"]
+        if not isinstance(a_href, str):
+            raise ValueError(f"Unexpected árvore link: {a_href!r}")
         link_metadata = _parse_arvore_link(a_href)
         a.decompose()
         subtext = re.sub(r"\s+", " ", td.text.strip())
@@ -128,7 +133,7 @@ def extract_grupo_links(soup: BeautifulSoup) -> list[GrupoLink]:
     match_pattern = re.compile(r"javascript:selecionarGrupoLink\((\d+), '(.+)'\);")
     for a in soup.select("a"):
         href = a.get("href")
-        if not href:
+        if not isinstance(href, str):
             continue
         if m := match_pattern.match(href):
             grupo_id, grupo_nome = m.groups()

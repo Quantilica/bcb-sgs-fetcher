@@ -41,6 +41,13 @@ from .cleaning import (
 )
 
 
+def _need_tag(found: object, what: str) -> Tag:
+    """Return ``found`` as a :class:`Tag`, or fail saying what is missing."""
+    if not isinstance(found, Tag):
+        raise ValueError(f"Elemento ausente no HTML do SGS: {what}")
+    return found
+
+
 # BASIC METADATA PARSER =======================================================
 def extract_themes(td: Tag) -> list[str]:
     """Extract themes from HTML content.
@@ -51,7 +58,9 @@ def extract_themes(td: Tag) -> list[str]:
     Returns:
         list[str]: Extracted themes.
     """
-    value = td.select_one("span.textoPequeno").decode_contents()
+    value = _need_tag(
+        td.select_one("span.textoPequeno"), "span.textoPequeno"
+    ).decode_contents()
     themes = value.split("<br/>")
     themes = [theme.strip().strip(" -") for theme in themes if theme.strip()]
     if themes and themes[-1].startswith("<b>"):
@@ -166,7 +175,7 @@ def parse_metadata_basic(html: str | bytes) -> SeriesMetadataBasic:
 # FULL METADATA PARSER ========================================================
 def _get_last_update(table: Tag) -> dt.date | None:
     """Get last update date from the header table of the full iframe."""
-    table_row = table.find("tr", recursive=False)
+    table_row = _need_tag(table.find("tr", recursive=False), "tr")
     text = table_row.find_all("td", recursive=False)[-1].text
     match = re.search(r"\d{2}\/\d{2}\/\d{4}", text)
     if not match:
@@ -229,7 +238,9 @@ def _get_methodology(table: Tag) -> list[MethodologyField]:
     table_rows = table.find_all("tr", recursive=False)[1:]
     for i in range(0, len(table_rows), 2):
         key = clean_cell_text(table_rows[i].text)
-        raw_value = table_rows[i + 1].find("td", recursive=False).decode_contents()
+        raw_value = _need_tag(
+            table_rows[i + 1].find("td", recursive=False), "td"
+        ).decode_contents()
         value = _markdownify_cell(raw_value)
         data.append(MethodologyField(field=key, value=value))
     return data

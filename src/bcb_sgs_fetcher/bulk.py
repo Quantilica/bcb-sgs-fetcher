@@ -228,6 +228,8 @@ def fetch_arvore_grupos(
     storage.save_bytes(html, dest_dir / "GruposPrincipais.html")
 
     table = soup.find("table")
+    if table is None:  # require_table=True já garante a tabela
+        raise RuntimeError("GruposPrincipais sem <table> — catálogo não montado.")
     grupo_links = ag_reader.extract_arvore_grupos(table)
     total_grupos = len(grupo_links)
 
