@@ -5,6 +5,17 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Corrigido
+
+- `series sync` valida `--period` (`all` ou `latest`) antes de baixar; um valor inválido deixa de estourar dentro de cada worker.
+- Elemento obrigatório ausente no HTML do SGS passa a levantar `ValueError` com a descrição do que faltou, em vez de `AttributeError`; resposta da API sem o campo `data` é tratada explicitamente.
+
+### Alterado
+
+- O CI passa a rodar o pyright como verificação bloqueante.
+
 ## [0.16.0] - 2026-11-28
 
 ### Adicionado
