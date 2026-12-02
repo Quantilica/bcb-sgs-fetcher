@@ -6,8 +6,8 @@ what the upstream BCB endpoints provide, so unknown values are kept as
 ``None`` instead of raising.
 """
 
+import datetime as dt
 from dataclasses import dataclass, field
-from datetime import date
 from decimal import Decimal
 
 
@@ -16,9 +16,9 @@ class SeriesPoint:
     """A single observation of a BCB SGS time series."""
 
     series_id: int
-    date: date
+    date: dt.date
     value: Decimal | None = None
-    date_end: date | None = None
+    date_end: dt.date | None = None
 
 
 @dataclass(slots=True)
@@ -71,8 +71,8 @@ class SeriesMetadataBasic:
     frequency: str | None = None
     unit: str | None = None
     source: str | None = None
-    start_date: date | None = None
-    end_date: date | None = None
+    start_date: dt.date | None = None
+    end_date: dt.date | None = None
     series_type: str | None = None
     precision: int | None = None
     min_value: float | None = None
@@ -91,7 +91,7 @@ class SeriesMetadataFull:
     Maps to the "Metadados" iframe in the BCB SGS site.
     """
 
-    last_update: date | None = None
+    last_update: dt.date | None = None
     provider_data: list[ProviderField] = field(default_factory=list)
     description: list[DescriptionField] = field(default_factory=list)
     methodology: list[MethodologyField] = field(default_factory=list)
@@ -110,8 +110,8 @@ class GrupoSeriesRow:
     name_index: str | None = None
     frequency_acronym: str | None = None
     unit: str | None = None
-    start_date: date | None = None
-    end_date: date | None = None
+    start_date: dt.date | None = None
+    end_date: dt.date | None = None
     source: str | None = None
     special: bool | None = None
     message: str | None = None
