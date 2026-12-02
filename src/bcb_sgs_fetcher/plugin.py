@@ -7,7 +7,7 @@ import datetime as dt
 import signal
 import threading
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, TypeGuard, get_args
 
 import typer
 from quantilica.cli.sdk import FetcherApp
@@ -25,6 +25,7 @@ from rich.progress import (
     MofNCompleteColumn,
     Progress,
     SpinnerColumn,
+    TaskID,
     TextColumn,
     TimeElapsedColumn,
 )
@@ -41,6 +42,7 @@ from bcb_sgs_fetcher import (
     parse_metadata_full,
     storage,
 )
+from bcb_sgs_fetcher.data import Period
 
 _DEFAULT_OUTPUT = Path("/data/bcb-sgs")
 
@@ -195,6 +197,10 @@ def fetch(
         )
 
 
+def _is_period(value: str) -> TypeGuard[Period]:
+    return value in get_args(Period)
+
+
 def _run_series_sync(
     recorder: SummaryRecorder,
     *,
@@ -209,6 +215,12 @@ def _run_series_sync(
     sleeptime: float,
 ) -> None:
     """Corpo do ``series sync``: preenche ``recorder`` e sai conforme o contrato."""
+    if not _is_period(period):
+        console.print(
+            f"[red]Erro:[/red] --period inválido: {period!r} (use all ou latest)."
+        )
+        recorder.error = f"--period inválido: {period!r}"
+        raise typer.Exit(code=1)
     if series_id is not None and ids_file is not None:
         console.print("[red]Erro:[/red] use series_id OU --ids-file, não ambos.")
         recorder.error = "series_id e --ids-file são excludentes"
@@ -256,7 +268,7 @@ def _run_series_sync(
                 for _ in range(workers)
             ]
             available_tasks = worker_task_ids.copy()
-            active_tasks: dict[int, int] = {}
+            active_tasks: dict[int, TaskID] = {}
             lock = threading.Lock()
 
             def on_start(series_id: int) -> None:
@@ -558,7 +570,7 @@ def metadata_bulk_cmd(
             file_prog.add_task("[dim]Inativo[/dim]", total=1) for _ in range(workers)
         ]
         available_tasks = worker_task_ids.copy()
-        active_tasks: dict[int, int] = {}
+        active_tasks: dict[int, TaskID] = {}
         lock = threading.Lock()
 
         def on_start(series_id: int) -> None:
@@ -827,7 +839,7 @@ def pipeline_cmd(
             file_prog.add_task("[dim]Inativo[/dim]", total=1) for _ in range(workers)
         ]
         available_tasks = worker_task_ids.copy()
-        active_tasks: dict[int, int] = {}
+        active_tasks: dict[int, TaskID] = {}
         lock = threading.Lock()
 
         def on_start(series_id: int) -> None:
