@@ -130,7 +130,7 @@ def metadata_is_done(dest_dir: Path, series_id: int) -> bool:
         path=str(json_path.absolute()),
         producer="bcb-sgs-fetcher",
     )
-    write_manifest_sidecar(json_path, manifest)
+    write_manifest_sidecar(json_path, storage.with_source_meta(manifest))
     return True
 
 

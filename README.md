@@ -31,7 +31,7 @@ from bcb_sgs_fetcher import SgsDataClient
 
 with SgsDataClient() as client:
     points = client.fetch_series_data(
-        series_id=1,            # Dólar/Real (USD/BRL)
+        series_id=1,  # Dólar/Real (USD/BRL)
         frequency_acronym="D",  # Diária — usa estratégia retroativa ano a ano
     )
 
@@ -225,8 +225,8 @@ from bcb_sgs_fetcher import storage
 root = Path("/data/bcb-sgs")
 
 # Observações: snapshot versionado por data-hora (não sobrescreve)
-storage.write_series_data(root, 1, rows)          # data/series_1@...T....json
-latest = storage.latest_series_file(root, 1)      # snapshot mais recente
+storage.write_series_data(root, 1, rows)  # data/series_1@...T....json
+latest = storage.latest_series_file(root, 1)  # snapshot mais recente
 rows = storage.read_series_data(latest)
 
 # Metadados particionados por mês (combinado + HTML bruto)

@@ -19,14 +19,21 @@ re-fetching a series on the same day never overwrites a prior snapshot;
 remain valid and sort before same-day datetime stamps).
 """
 
+import dataclasses
 import datetime as dt
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, Literal
 
+from quantilica.core.dates import isoformat_utc
 from quantilica.core.files import write_bytes_atomic, write_text_atomic
-from quantilica.core.manifests import DownloadManifest, write_manifest_sidecar
+from quantilica.core.manifests import (
+    DownloadManifest,
+    ModifiedSource,
+    SourceMetadata,
+    write_manifest_sidecar,
+)
 from quantilica.core.storage import (
     BaseDataRepository,
     StampedDataRepository,
@@ -50,6 +57,59 @@ def get_data_dir(data_dir: Path, date: dt.date) -> Path:
         Path: The partitioned subdirectory path.
     """
     return data_dir / f"bcb-sgs_{date:%Y-%m}"
+
+
+def last_observation_date(rows: Iterable[Any]) -> dt.date | None:
+    """Date of the latest observation in ``rows`` (``None`` if there is none).
+
+    ``rows`` are the observation dicts written by :func:`write_series_data`;
+    ``date`` may be a ``date``, a ``datetime`` or an ISO ``YYYY-MM-DD`` text.
+    Unreadable rows are ignored.
+    """
+    latest: dt.date | None = None
+    for row in rows:
+        raw = row.get("date") if isinstance(row, Mapping) else None
+        day: dt.date | None = None
+        if isinstance(raw, dt.datetime):
+            day = raw.date()
+        elif isinstance(raw, dt.date):
+            day = raw
+        elif isinstance(raw, str):
+            try:
+                day = dt.date.fromisoformat(raw[:10])
+            except ValueError:
+                day = None
+        if day is not None and (latest is None or day > latest):
+            latest = day
+    return latest
+
+
+def with_source_meta(
+    manifest: DownloadManifest, *, last_observation: dt.date | None = None
+) -> DownloadManifest:
+    """Return ``manifest`` with the origin metadata the SGS lets us record.
+
+    The SGS endpoints send no ``Last-Modified``/``ETag``. For an observations
+    file the date of the **latest observation** goes in ``last_modified`` with
+    ``modified_source="api"``: it is the API's own statement of how far the
+    series goes, not the instant the source changed (a monthly series keeps
+    the same date until the next release). Everything else (metadata pages,
+    raw HTML) has no date at all and records ``modified_source="coleta"``.
+    The file content, and so the ``sha256``, is untouched.
+    """
+    if last_observation is not None:
+        meta = SourceMetadata(
+            last_modified=isoformat_utc(
+                dt.datetime.combine(last_observation, dt.time(), tzinfo=dt.UTC)
+            ),
+            modified_source=ModifiedSource.API.value,
+            requested_url=manifest.url,
+        )
+    else:
+        meta = SourceMetadata(
+            modified_source=ModifiedSource.COLETA.value, requested_url=manifest.url
+        )
+    return dataclasses.replace(manifest, source_meta=meta)
 
 
 def _series_slug(series_id: int) -> str:
@@ -215,6 +275,9 @@ def write_series_data(
                 path=str(path.absolute()),
                 producer="bcb-sgs-fetcher",
             )
+            manifest = with_source_meta(
+                manifest, last_observation=last_observation_date(rows)
+            )
         write_manifest_sidecar(path, manifest)
     return path
 
@@ -297,7 +360,7 @@ def save_bytes_with_manifest(
         path=str(filepath.absolute()),
         producer=producer,
     )
-    write_manifest_sidecar(filepath, manifest)
+    write_manifest_sidecar(filepath, with_source_meta(manifest))
 
 
 # ---------------------------------------------------------------------------
@@ -448,6 +511,7 @@ def write_metadata(
                 path=str(meta_path.absolute()),
                 producer="bcb-sgs-fetcher",
             )
+            manifest = with_source_meta(manifest)
         write_manifest_sidecar(meta_path, manifest)
     if html_basic is not None:
         save_bytes(html_basic, md / f"{int(series_id):06d}_basic.html")
