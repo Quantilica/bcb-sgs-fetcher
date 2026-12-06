@@ -7,6 +7,8 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [0.17.0] - 2026-12-06
+
 ### Adicionado
 
 - **Metadados da origem no sidecar.** O sidecar dos arquivos de observações passa a trazer `source_meta` com `last_modified` igual à data da **última observação** e `modified_source="api"` (a API do SGS não manda `Last-Modified`; é a data até onde a série vai, não o instante em que a fonte mudou), mais a URL pedida. Os metadados, o HTML cru e o sidecar regenerado por `metadata_is_done` registram `modified_source="coleta"`, sem data. O conteúdo dos arquivos e o `sha256` não mudam. Novos: `storage.last_observation_date` e `storage.with_source_meta`.
