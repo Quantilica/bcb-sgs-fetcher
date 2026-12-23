@@ -30,7 +30,7 @@ classifiers = [
 dependencies = [
     "beautifulsoup4>=4.12",
     "httpx2>=2.12.0",
-    "lxml>=5.0",
+    "lxml>=6.0.1",
     "markdownify>=0.13",
     "quantilica-core>=0.29.0",
 ]
@@ -59,7 +59,7 @@ dev = [
     # CheckPlan/check/from-plan. O --summary-json do series sync usa
     # quantilica.cli.summary (0.27.0).
     "quantilica-cli>=0.27.0",
-    "typer>=0.15.0",
+    "typer>=0.16.0",
     "rich>=13.0.0",
 ]
 
