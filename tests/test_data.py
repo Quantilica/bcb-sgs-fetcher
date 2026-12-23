@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import sys
 from decimal import Decimal
 
 import httpx2
@@ -535,3 +536,44 @@ def test_daily_series_404_years_also_count_as_empty_and_tolerate_gap():
             series_id=1, period="all", frequency_acronym="D"
         )
     assert {p.date.year for p in points} == {2024, 2023, 2021}
+
+
+# --- FMD-10: o cliente obedece a configuração comum (default_client) ------
+
+
+def test_sgs_data_client_honors_quantilica_http_env(monkeypatch):
+    monkeypatch.setenv("QUANTILICA_HTTP_ATTEMPTS", "7")
+    monkeypatch.setenv("QUANTILICA_HTTP_RETRY_DELAY", "0.25")
+    monkeypatch.setenv("QUANTILICA_SSL_VERIFY", "0")
+    monkeypatch.delenv("QUANTILICA_CA_BUNDLE", raising=False)
+    monkeypatch.delenv("QUANTILICA_HTTP_TIMEOUT", raising=False)
+    with SgsDataClient() as client:
+        assert client.client.attempts == 7
+        assert client.client.retry_base_delay == 0.25
+        assert client.client.verify is False
+        assert client.client.emulate_browser is True
+        # o prazo próprio do fetcher continua valendo sem QUANTILICA_HTTP_TIMEOUT
+        assert client.client.timeout == 60
+
+
+def test_sgs_data_client_timeout_env_and_argument(monkeypatch):
+    monkeypatch.setenv("QUANTILICA_HTTP_TIMEOUT", "99")
+    assert SgsDataClient().client.timeout == 99
+    assert SgsDataClient(timeout=12).client.timeout == 12
+
+
+def test_sgs_data_client_keeps_transport_and_min_interval():
+    transport = httpx2.MockTransport(_handler_json([]))
+    client = SgsDataClient(transport=transport, min_interval=0.5)
+    assert client.client.transport is transport
+    assert client.client.min_interval == 0.5
+
+
+def test_sgs_data_client_without_cli_host_still_reads_ssl_env(monkeypatch):
+    """Sem o host (quantilica.cli) instalado, cai no plano B do core."""
+    monkeypatch.setitem(sys.modules, "quantilica.cli.sdk", None)
+    monkeypatch.setenv("QUANTILICA_SSL_VERIFY", "0")
+    monkeypatch.delenv("QUANTILICA_CA_BUNDLE", raising=False)
+    client = SgsDataClient()
+    assert client.client.verify is False
+    assert client.client.emulate_browser is True

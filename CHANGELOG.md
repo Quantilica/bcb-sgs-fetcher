@@ -11,6 +11,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 - Pontos da API com data ou valor inválido deixam de sumir em silêncio: o `fetch_series_data` devolve `SeriesPoints` (uma `list` com o atributo `dropped`), registra um aviso por série com a contagem e exemplos, e o `series sync` informa o total descartado. O que é gravado não muda.
 - A caminhada diária por anos não para mais no primeiro ano vazio: encerra só depois de 3 anos vazios (ou 404) seguidos, de modo que um ano sem observações no meio da série não corta o histórico anterior.
+- Os clientes HTTP (`SgsDataClient` e `ScraperClient`) passam a obedecer a configuração comum: `QUANTILICA_SSL_VERIFY`/`QUANTILICA_CA_BUNDLE` valem nos dois; o `SgsDataClient` usa o `default_client()` do host (`QUANTILICA_HTTP_ATTEMPTS`, `QUANTILICA_HTTP_RETRY_DELAY`, `QUANTILICA_HTTP_TIMEOUT`; sem a variável, o prazo continua 60 s) e cai num cliente do core com a mesma verificação TLS quando o host não está instalado. O parâmetro `timeout` do `SgsDataClient` passa a aceitar `None` (padrão).
 
 ## [0.17.0] - 2026-12-06
 

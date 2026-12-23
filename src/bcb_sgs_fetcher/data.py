@@ -12,6 +12,7 @@ Public surface:
 """
 
 import datetime as dt
+import os
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from types import TracebackType
@@ -19,7 +20,7 @@ from typing import Literal
 
 import httpx2
 from quantilica.core.exceptions import FetchError
-from quantilica.core.http import HttpClient, HttpStatusError
+from quantilica.core.http import HttpClient, HttpStatusError, resolve_verify_from_env
 
 from . import logger
 from .models import SeriesPoint
@@ -40,7 +41,20 @@ _MAX_EMPTY_YEARS = 3
 # Examples of dropped points quoted in the per-series warning.
 _DROPPED_EXAMPLES = 2
 
+# Request timeout of the data client when neither the caller nor
+# ``QUANTILICA_HTTP_TIMEOUT`` sets one.
+_DEFAULT_TIMEOUT = 60.0
+
 Period = Literal["all", "latest"]
+
+
+def _default_http_client() -> HttpClient:
+    """Host default client (``QUANTILICA_HTTP_*``, SSL, CA), with a core fallback."""
+    try:
+        from quantilica.cli.sdk import default_client
+    except ImportError:  # standalone CLI, without the host installed
+        return HttpClient(verify=resolve_verify_from_env(), emulate_browser=True)
+    return default_client()
 
 
 def get_url(series_id: int, period: Period = "all") -> str:
@@ -293,15 +307,17 @@ class SgsDataClient:
 
     def __init__(
         self,
-        timeout: float = 60,
+        timeout: float | None = None,
         transport: httpx2.BaseTransport | None = None,
         min_interval: float = 0.0,
     ) -> None:
-        self.client = HttpClient(
-            timeout=timeout,
-            transport=transport,
-            min_interval=min_interval,
-        )
+        self.client = _default_http_client()
+        if timeout is not None:
+            self.client.timeout = timeout
+        elif "QUANTILICA_HTTP_TIMEOUT" not in os.environ:
+            self.client.timeout = _DEFAULT_TIMEOUT
+        self.client.transport = transport
+        self.client.min_interval = min_interval
 
     def fetch_series_data(
         self,

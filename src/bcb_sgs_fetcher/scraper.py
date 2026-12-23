@@ -23,6 +23,7 @@ from quantilica.core.http import (
     HttpClient,
     HttpStatusError,
     RateLimiter,
+    resolve_verify_from_env,
 )
 from quantilica.core.retry import RetryError, exponential_delay, with_retry
 
@@ -205,6 +206,7 @@ class ScraperClient(HttpClient):
             timeout=timeout,
             transport=transport,
             min_interval=min_interval,
+            verify=resolve_verify_from_env(),
         )
         if shared_limiter is not None:
             self._rate_limiter = shared_limiter

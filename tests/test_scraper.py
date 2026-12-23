@@ -356,3 +356,11 @@ def test_looks_like_session_expired_heuristics():
         content=b"<html><body><table id='tabelaSeries'></table></body></html>",
     )
     assert not looks_like_session_expired(content=b"<html><body>ok</body></html>")
+
+
+def test_scraper_client_honors_ssl_env(monkeypatch):
+    """FMD-10: o cliente do portal também obedece QUANTILICA_SSL_VERIFY/CA."""
+    monkeypatch.setenv("QUANTILICA_SSL_VERIFY", "0")
+    monkeypatch.delenv("QUANTILICA_CA_BUNDLE", raising=False)
+    with ScraperClient(transport=_make_transport([])) as client:
+        assert client.verify is False
