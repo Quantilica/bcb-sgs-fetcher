@@ -397,3 +397,141 @@ def test_invalid_date_in_record_is_skipped():
     assert points == [
         SeriesPoint(series_id=1, date=dt.date(2024, 1, 1), value=Decimal("2"))
     ]
+
+
+# --- FMD-13: pontos descartados são contados e avisados -------------------
+
+
+def test_invalid_points_are_counted_and_warned_once_per_series(caplog):
+    payload = [
+        {"data": "not-a-date", "valor": "1"},
+        {"data": "01/01/2024", "valor": "2"},
+        {"data": "02/01/2024", "valor": "1.234,56"},  # valor ilegível
+        {"data": None, "valor": "3"},
+        {"data": "03/01/2024", "valor": "4"},
+    ]
+    transport = httpx2.MockTransport(_handler_json(payload))
+    with SgsDataClient(transport=transport) as client:
+        with caplog.at_level("WARNING"):
+            points = client.fetch_series_data(series_id=77, period="latest")
+
+    assert [p.date for p in points] == [dt.date(2024, 1, 1), dt.date(2024, 1, 3)]
+    assert points.dropped == 3
+    avisos = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    resumo = [m for m in avisos if "77" in m and "descartado" in m]
+    assert len(resumo) == 1  # um aviso por série, não um por ponto
+    assert "3" in resumo[0]
+    assert "not-a-date" in resumo[0]  # exemplo
+
+
+def test_valid_points_report_zero_dropped():
+    payload = [{"data": "01/01/2024", "valor": "2"}]
+    transport = httpx2.MockTransport(_handler_json(payload))
+    with SgsDataClient(transport=transport) as client:
+        points = client.fetch_series_data(series_id=1, period="latest")
+    assert points.dropped == 0
+
+
+def test_daily_series_counts_dropped_across_windows():
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        url = str(request.url)
+        if "/ultimos/20" in url:
+            payload = [
+                {"data": "05/03/2024", "valor": "5.5"},
+                {"data": "xx", "valor": "5.4"},
+            ]
+        elif "dataInicial=01/01/2023" in url:
+            payload = [{"data": "15/06/2023", "valor": "abc"}]
+        else:
+            return httpx2.Response(404, content=b"not found")
+        return httpx2.Response(
+            200,
+            content=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    with _fast_client(handler) as client:
+        points = client.fetch_series_data(
+            series_id=1, period="all", frequency_acronym="D"
+        )
+    assert [p.date for p in points] == [dt.date(2024, 3, 5)]
+    assert points.dropped == 2
+
+
+# --- FMD-13: um ano vazio no meio não encerra a caminhada diária ----------
+
+
+def _gap_handler(empty_years: set[int], first_year: int):
+    """Pontos de ``first_year`` a 2023; os anos de ``empty_years`` vêm vazios."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        url = str(request.url)
+        if "/ultimos/20" in url:
+            payload = [{"data": "05/03/2024", "valor": "5.5"}]
+        else:
+            year = int(url.split("dataInicial=01/01/")[1][:4])
+            if year in empty_years or year < first_year:
+                return httpx2.Response(
+                    200, content=b"[]", headers={"Content-Type": "application/json"}
+                )
+            payload = [{"data": f"15/06/{year}", "valor": "1.0"}]
+        return httpx2.Response(
+            200,
+            content=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    return handler
+
+
+def test_daily_series_isolated_empty_year_does_not_cut_history():
+    with _fast_client(_gap_handler({2022}, first_year=2020)) as client:
+        points = client.fetch_series_data(
+            series_id=1, period="all", frequency_acronym="D"
+        )
+    years = {p.date.year for p in points}
+    assert years == {2024, 2023, 2021, 2020}
+
+
+def test_daily_series_ended_series_stops_after_few_empty_years():
+    """Série que começa em 2023: o resto da caminhada é curto, não 120 anos."""
+    calls: list[str] = []
+    inner = _gap_handler(set(), first_year=2023)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(str(request.url))
+        return inner(request)
+
+    with _fast_client(handler) as client:
+        points = client.fetch_series_data(
+            series_id=1, period="all", frequency_acronym="D"
+        )
+    assert {p.date.year for p in points} == {2024, 2023}
+    # âncora + 2023 + no máximo _MAX_EMPTY_YEARS janelas vazias
+    assert len(calls) <= 2 + 3
+
+
+def test_daily_series_404_years_also_count_as_empty_and_tolerate_gap():
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        url = str(request.url)
+        if "/ultimos/20" in url:
+            payload = [{"data": "05/03/2024", "valor": "5.5"}]
+        elif "dataInicial=01/01/2022" in url:
+            return httpx2.Response(404, content=b"not found")
+        elif "dataInicial=01/01/2021" in url:
+            payload = [{"data": "15/06/2021", "valor": "1.0"}]
+        elif "dataInicial=01/01/2023" in url:
+            payload = [{"data": "15/06/2023", "valor": "1.0"}]
+        else:
+            return httpx2.Response(404, content=b"not found")
+        return httpx2.Response(
+            200,
+            content=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    with _fast_client(handler) as client:
+        points = client.fetch_series_data(
+            series_id=1, period="all", frequency_acronym="D"
+        )
+    assert {p.date.year for p in points} == {2024, 2023, 2021}

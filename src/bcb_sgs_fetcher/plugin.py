@@ -249,6 +249,7 @@ def _run_series_sync(
     recorder.total = len(series_freqs)
     skipped_total = [0]
     failures: list[tuple[str, str]] = []
+    dropped: dict[int, int] = {}
     try:
         import threading
 
@@ -330,6 +331,7 @@ def _run_series_sync(
                     on_finish=on_finish,
                     on_file_progress=on_file_progress,
                     failures=failures,
+                    dropped=dropped,
                 )
     except KeyboardInterrupt:
         console.print("\n[yellow]Cancelado pelo usuário.[/yellow]")
@@ -351,6 +353,13 @@ def _run_series_sync(
         console.print(
             f"[green]✓[/green]  [bold]{successful}[/bold]"
             " série(s) baixada(s) com sucesso."
+        )
+    if dropped:
+        console.print(
+            f"[yellow]⚠[/yellow]  {sum(dropped.values())} ponto(s) descartado(s) "
+            f"por data ou valor inválido em {len(dropped)} série(s): "
+            + ", ".join(str(sid) for sid in sorted(dropped)[:20])
+            + (" ..." if len(dropped) > 20 else "")
         )
     # Série pulada (--skip-existing: snapshot do dia já existe; ou sem dados) conta
     # como sucesso, como no cli (arquivo já atualizado conta como baixado).

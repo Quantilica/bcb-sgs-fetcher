@@ -7,6 +7,11 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Pontos da API com data ou valor inválido deixam de sumir em silêncio: o `fetch_series_data` devolve `SeriesPoints` (uma `list` com o atributo `dropped`), registra um aviso por série com a contagem e exemplos, e o `series sync` informa o total descartado. O que é gravado não muda.
+- A caminhada diária por anos não para mais no primeiro ano vazio: encerra só depois de 3 anos vazios (ou 404) seguidos, de modo que um ano sem observações no meio da série não corta o histórico anterior.
+
 ## [0.17.0] - 2026-12-06
 
 ### Adicionado

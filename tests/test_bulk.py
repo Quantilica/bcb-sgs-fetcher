@@ -761,3 +761,33 @@ def test_fetch_metadata_bulk_retries_on_series_mismatch(tmp_path, monkeypatch):
     basic = tmp_path / "000007_basic.html"
     assert basic.exists()
     assert basic.with_suffix(basic.suffix + ".manifest.json").exists()
+
+
+def test_fetch_data_bulk_reports_dropped_points(tmp_path, caplog):
+    """FMD-13: pontos inválidos não somem em silêncio; a contagem volta ao chamador."""
+
+    def payload_for(sid, url):
+        return [
+            {"data": "01/01/2024", "valor": "10.5"},
+            {"data": "lixo", "valor": "1"},
+        ]
+
+    handler, _calls = _handler_by_id(payload_for)
+    dropped: dict[int, int] = {}
+
+    with SgsDataClient(transport=httpx2.MockTransport(handler)) as client:
+        ok, failed = fetch_data_bulk(
+            {1: "M", 2: "M"},
+            client,
+            tmp_path,
+            workers=1,
+            sleeptime=0,
+            dropped=dropped,
+        )
+
+    assert (ok, failed) == (2, 0)
+    assert dropped == {1: 1, 2: 1}
+    # o esquema gravado não muda: só o ponto válido
+    dest = storage.latest_series_file(tmp_path, 1)
+    assert dest is not None
+    assert len(json.loads(dest.read_text(encoding="utf-8"))) == 1

@@ -30,6 +30,16 @@ API_BASE_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs."
 # the API normally signals the series start with a 404 long before this.
 _MIN_DAILY_YEAR = 1900
 
+# Consecutive empty years (empty list or 404) that end the backward daily
+# walk. One empty year in the middle of a history (a series discontinued and
+# resumed) must not cut the older data; a few in a row mean the series start
+# was passed, and the limit keeps an ended series from costing hundreds of
+# requests.
+_MAX_EMPTY_YEARS = 3
+
+# Examples of dropped points quoted in the per-series warning.
+_DROPPED_EXAMPLES = 2
+
 Period = Literal["all", "latest"]
 
 
@@ -71,33 +81,76 @@ def _is_not_found(exc: BaseException) -> bool:
     return isinstance(exc, HttpStatusError) and exc.status_code == 404
 
 
-def _parse_point(raw: dict[str, str | None], series_id: int) -> SeriesPoint | None:
-    """Convert a raw API record into a :class:`SeriesPoint`."""
-    try:
-        raw_date = raw["data"]
-        if raw_date is None:
-            raise ValueError("campo 'data' ausente")
-        point_date = dt.datetime.strptime(raw_date, "%d/%m/%Y").date()
-        data_fim = raw.get("dataFim")
-        point_date_end = (
-            dt.datetime.strptime(data_fim, "%d/%m/%Y").date() if data_fim else None
-        )
-        valor = raw["valor"]
-        point_value = Decimal(valor) if valor else None
-    except (ValueError, TypeError, KeyError, InvalidOperation) as e:
-        logger.warning(
-            "Error parsing data for series %s: %s | raw=%s",
-            series_id,
-            e,
-            raw,
-        )
-        return None
-    return SeriesPoint(
-        series_id=series_id,
-        date=point_date,
-        value=point_value,
-        date_end=point_date_end,
+class SeriesPoints(list[SeriesPoint]):
+    """Points of a series, plus how many raw records were dropped as invalid.
+
+    Behaves as the plain ``list`` it extends; ``dropped`` is ``0`` when every
+    record parsed.
+    """
+
+    dropped: int = 0
+
+
+def _parse_point(
+    raw: dict[str, str | None],
+) -> tuple[dt.date, Decimal | None, dt.date | None]:
+    """Parse the date, value and end date of a raw record.
+
+    Raises:
+        ValueError, TypeError, KeyError, InvalidOperation: when the record
+            has no valid ``data`` or ``valor``.
+    """
+    raw_date = raw["data"]
+    if raw_date is None:
+        raise ValueError("campo 'data' ausente")
+    point_date = dt.datetime.strptime(raw_date, "%d/%m/%Y").date()
+    data_fim = raw.get("dataFim")
+    point_date_end = (
+        dt.datetime.strptime(data_fim, "%d/%m/%Y").date() if data_fim else None
     )
+    valor = raw["valor"]
+    point_value = Decimal(valor) if valor else None
+    return point_date, point_value, point_date_end
+
+
+def _parse_points(
+    raw_points: list[dict[str, str | None]], series_id: int
+) -> SeriesPoints:
+    """Convert raw API records into points, counting the invalid ones.
+
+    A record whose date or value cannot be parsed is not kept (the stored
+    schema has no place for it), but it is never silent: one warning per
+    series gives the count and the first examples, and the count stays in
+    :attr:`SeriesPoints.dropped`.
+    """
+    points = SeriesPoints()
+    examples: list[str] = []
+    for raw in raw_points:
+        try:
+            point_date, point_value, point_date_end = _parse_point(raw)
+        except (ValueError, TypeError, KeyError, InvalidOperation) as e:
+            points.dropped += 1
+            if len(examples) < _DROPPED_EXAMPLES:
+                examples.append(f"{raw} ({type(e).__name__}: {e})")
+            continue
+        points.append(
+            SeriesPoint(
+                series_id=series_id,
+                date=point_date,
+                value=point_value,
+                date_end=point_date_end,
+            )
+        )
+    if points.dropped:
+        logger.warning(
+            "Série %s: %d de %d ponto(s) descartado(s) por data ou valor "
+            "inválido; exemplos: %s",
+            series_id,
+            points.dropped,
+            len(raw_points),
+            "; ".join(examples),
+        )
+    return points
 
 
 def get_daily_series(
@@ -105,7 +158,7 @@ def get_daily_series(
     client: HttpClient,
     should_stop: Callable[[], bool] | None = None,
     progress: Callable[[int, int], None] | None = None,
-) -> list[SeriesPoint]:
+) -> SeriesPoints:
     """Fetch a daily series using the year-by-year retroactive strategy.
 
     The BCB SGS API limits how far back the unscoped ``/dados`` endpoint
@@ -117,11 +170,14 @@ def get_daily_series(
        window, accumulating points until the series start is reached.
 
     A 404 (or an empty list) on the initial ``/ultimos/20`` call means the
-    series has no data: it logs a warning and returns ``[]``. The API
-    signals "before the series start" with an HTTP 404 or an empty
-    list; only those end the walk, and the points collected so far are
-    returned. Any other failure (5xx, timeout, unexpected payload, invalid
-    JSON) propagates: a series cut short must never look complete.
+    series has no data: it logs a warning and returns an empty result. The
+    API signals "no data in this year" with an HTTP 404 or an empty list;
+    ``_MAX_EMPTY_YEARS`` of those in a row end the walk (a single empty year
+    in the middle of the history does not), and the points collected so far
+    are returned. Records with an invalid date or value are dropped and
+    counted in ``SeriesPoints.dropped``. Any other failure (5xx, timeout,
+    unexpected payload, invalid JSON) propagates: a series cut short must
+    never look complete.
     ``_MIN_DAILY_YEAR`` is a crash guard.
 
     When *should_stop* returns ``True`` the backward walk halts, so a
@@ -136,9 +192,9 @@ def get_daily_series(
         if not _is_not_found(e):
             raise
         logger.warning("No data for series %s (HTTP 404): %s", series_id, e)
-        return []
+        return SeriesPoints()
     if not latest:
-        return []
+        return SeriesPoints()
     raw_points.extend(latest)
 
     latest_date = latest[0]["data"]
@@ -150,6 +206,7 @@ def get_daily_series(
     year = last_date.year - 1
     start_date = dt.date(year, 1, 1)
 
+    empty_years = 0
     while year >= _MIN_DAILY_YEAR:
         if should_stop is not None and should_stop():
             break
@@ -161,18 +218,21 @@ def get_daily_series(
         try:
             data_in_interval = _get_json(url=url, client=client, progress=progress)
         except FetchError as e:
-            if _is_not_found(e):
-                break  # before the series start
-            raise
-        if not data_in_interval:
-            break
-        raw_points.extend(data_in_interval)
+            if not _is_not_found(e):
+                raise
+            data_in_interval = []  # 404: no data in this year
+        if data_in_interval:
+            raw_points.extend(data_in_interval)
+            empty_years = 0
+        else:
+            empty_years += 1
+            if empty_years >= _MAX_EMPTY_YEARS:
+                break  # past the series start
         year -= 1
         start_date = dt.date(year, 1, 1)
         last_date = dt.date(year, 12, 31)
 
-    parsed = (_parse_point(p, series_id) for p in raw_points)
-    return [p for p in parsed if p is not None]
+    return _parse_points(raw_points, series_id)
 
 
 def fetch_series_data(
@@ -182,7 +242,7 @@ def fetch_series_data(
     frequency_acronym: str | None = None,
     should_stop: Callable[[], bool] | None = None,
     progress: Callable[[int, int], None] | None = None,
-) -> list[SeriesPoint]:
+) -> SeriesPoints:
     """Fetch the time series for ``series_id``.
 
     Args:
@@ -196,8 +256,9 @@ def fetch_series_data(
         should_stop: Optional predicate; when it returns ``True`` a daily
             backfill stops early (see :func:`get_daily_series`).
 
-    Returns an empty list only when the API says there is no data (HTTP
-    404 or an empty list). Any other failure raises
+    Returns an empty result only when the API says there is no data (HTTP
+    404 or an empty list). Records with an invalid date or value are dropped
+    with a warning and counted in ``SeriesPoints.dropped``. Any other failure raises
     (:class:`~quantilica.core.exceptions.FetchError`, :class:`ValueError`
     for an unexpected payload, or the transport's timeout error).
     """
@@ -217,9 +278,8 @@ def fetch_series_data(
         if not _is_not_found(e):
             raise
         logger.warning("No data for series %s (HTTP 404): %s", series_id, e)
-        return []
-    parsed = (_parse_point(p, series_id) for p in raw)
-    return [p for p in parsed if p is not None]
+        return SeriesPoints()
+    return _parse_points(raw, series_id)
 
 
 class SgsDataClient:
@@ -250,7 +310,7 @@ class SgsDataClient:
         frequency_acronym: str | None = None,
         should_stop: Callable[[], bool] | None = None,
         progress: Callable[[int, int], None] | None = None,
-    ) -> list[SeriesPoint]:
+    ) -> SeriesPoints:
         """Same as :func:`fetch_series_data` using the bound client."""
         return fetch_series_data(
             series_id=series_id,
@@ -266,7 +326,7 @@ class SgsDataClient:
         series_id: int,
         should_stop: Callable[[], bool] | None = None,
         progress: Callable[[int, int], None] | None = None,
-    ) -> list[SeriesPoint]:
+    ) -> SeriesPoints:
         """Same as :func:`get_daily_series` using the bound client."""
         return get_daily_series(
             series_id=series_id,

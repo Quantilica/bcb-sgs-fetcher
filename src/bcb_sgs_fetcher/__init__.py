@@ -22,6 +22,7 @@ from .bulk import (  # noqa: E402
 )
 from .data import (  # noqa: E402
     API_BASE_URL,
+    SeriesPoints,
     SgsDataClient,
     fetch_series_data,
     get_daily_series,
@@ -91,6 +92,7 @@ __all__ = [
     "SeriesMetadataBasic",
     "SeriesMetadataFull",
     "SeriesPoint",
+    "SeriesPoints",
     "SessionExpiredError",
     "SgsDataClient",
     "ThemeNode",

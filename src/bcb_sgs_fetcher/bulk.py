@@ -1000,6 +1000,7 @@ def fetch_data_bulk(
     on_finish: Callable[[int, str], None] | None = None,
     on_file_progress: Callable[[int, int, int], None] | None = None,
     failures: list[tuple[str, str]] | None = None,
+    dropped: dict[int, int] | None = None,
 ) -> tuple[int, int]:
     """Fetch time-series data for many series concurrently.
 
@@ -1037,6 +1038,9 @@ def fetch_data_bulk(
         failures: Optional list that receives one ``(series_id, cause)``
             pair per failed series (the cause is the exception class and
             message), for the caller's summary.
+        dropped: Optional dict that receives ``series_id -> count`` for each
+            series that had records dropped for an invalid date or value
+            (the snapshot is still written, without them).
 
     Returns:
         tuple[int, int]: ``(successful, failed)`` counts.
@@ -1077,6 +1081,9 @@ def fetch_data_bulk(
                 )
                 if stop.is_set():
                     return  # cancelled mid-fetch — don't persist partial
+                if points.dropped and dropped is not None:
+                    with lock:
+                        dropped[series_id] = points.dropped
                 if points:
                     storage.write_series_data(
                         output,
