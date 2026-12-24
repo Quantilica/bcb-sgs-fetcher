@@ -7,10 +7,10 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
+    paths-ignore: ["*.md", "LICENSE"]
   pull_request:
     branches: [main]
-    paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
+    paths-ignore: ["*.md", "LICENSE"]
   schedule:
     - cron: "40 8 * * 1"
   workflow_dispatch:
