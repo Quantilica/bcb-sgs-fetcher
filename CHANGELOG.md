@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Alterado
+
+- **O que era cópia local passa a vir do `quantilica-core` (kit do fetcher).** `cli.py` usa `load_host_app`/`standalone_main`. Os testes próprios ficam. Nada muda na saída dos comandos. O piso sobe para `quantilica-core>=0.40.0`.
+
 ## [0.17.1] - 2026-12-23
 
 ### Corrigido
