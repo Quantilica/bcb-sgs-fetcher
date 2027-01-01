@@ -448,7 +448,7 @@ def _fetch_one_metadata(
         )
 
     try:
-        basic = parse_metadata_basic(html[BASIC].decode("latin-1"))
+        basic = parse_metadata_basic(html[BASIC])
     except MemoryError:
         raise  # the machine failed, not the page
     except ValueError as exc:
@@ -479,7 +479,7 @@ def _fetch_one_metadata(
         )
 
     try:
-        full = parse_metadata_full(html[FULL].decode("latin-1"))
+        full = parse_metadata_full(html[FULL])
     except MemoryError:
         raise
     except ValueError as exc:

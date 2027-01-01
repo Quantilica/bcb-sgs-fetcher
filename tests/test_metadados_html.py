@@ -1,10 +1,20 @@
-"""HTML de metadados que não serviu vai para a quarentena."""
+"""HTML de metadados que não serviu, e a decodificação das páginas do SGS."""
 
 from __future__ import annotations
 
-import pytest
+import json
 
-from bcb_sgs_fetcher import bulk
+import httpx2
+import pytest
+from typer.testing import CliRunner
+
+from bcb_sgs_fetcher import (
+    ScraperClient,
+    bulk,
+    parse_metadata_basic,
+    parse_metadata_full,
+    plugin,
+)
 
 from .fachadas import remendar
 
@@ -130,3 +140,36 @@ def test_disco_cheio_ao_gravar_o_json_deixa_o_cache(tmp_path, monkeypatch):
         _buscar(_Sgs(), tmp_path)
 
     assert _em_cache(tmp_path) == ["000007_basic.html", "000007_full.html"]
+
+
+def test_parsers_leem_bytes_como_latin_1():
+    assert parse_metadata_basic(BASIC) == parse_metadata_basic(BASIC.decode("latin-1"))
+    assert parse_metadata_full(FULL) == parse_metadata_full(FULL.decode("latin-1"))
+    assert parse_metadata_full(FULL).description[0].value == "Variação"
+
+
+def test_series_metadata_grava_o_mesmo_json_do_lote(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        ScraperClient,
+        "request_metadata_html",
+        lambda self, series_id, progress=None: {"basic": BASIC, "full": FULL},
+    )
+    transporte = httpx2.MockTransport(lambda r: httpx2.Response(200, content=b"ok"))
+    remendar(
+        monkeypatch,
+        "plugin",
+        "ScraperClient",
+        lambda: ScraperClient(transport=transporte),
+    )
+    lote = tmp_path / "lote"
+    assert _buscar(_Sgs(), lote) is True
+
+    result = CliRunner().invoke(
+        plugin.app, ["series", "metadata", "7", "-o", str(tmp_path / "um")]
+    )
+
+    assert result.exit_code == 0, result.output
+    (gravado,) = (tmp_path / "um").rglob("000007.json")
+    assert json.loads(gravado.read_text(encoding="utf-8")) == json.loads(
+        (lote / "000007.json").read_text(encoding="utf-8")
+    )
