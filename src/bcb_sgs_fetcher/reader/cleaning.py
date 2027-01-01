@@ -106,8 +106,6 @@ def remove_invalid_chars(text: str) -> str:
     invalid_chars = ("\xa0",)
     for char in invalid_chars:
         text = text.replace(char, "")
-    # \x96 -> en dash
-    text = text.replace("\x96", "–")
     text = text.strip()
     return text
 

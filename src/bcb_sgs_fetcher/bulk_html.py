@@ -5,6 +5,7 @@ from __future__ import annotations
 from bs4 import BeautifulSoup
 
 from . import logger
+from .encoding import decode_page
 from .scraper import looks_like_session_expired
 
 _DIAGNOSTIC_SNIPPET_LIMIT = 300
@@ -12,7 +13,7 @@ _DIAGNOSTIC_SNIPPET_LIMIT = 300
 
 def _diagnostic_snippet(content: bytes, limit: int = _DIAGNOSTIC_SNIPPET_LIMIT) -> str:
     """Return a whitespace-collapsed snippet of *content* for error logs."""
-    text = content[:2048].decode("latin-1", errors="replace")
+    text = decode_page(content[:2048])
     return " ".join(text.split())[:limit]
 
 
@@ -53,7 +54,7 @@ def _parse_validated_html(
             _diagnostic_snippet(content),
         )
         return None
-    soup = BeautifulSoup(content.decode("latin-1", errors="replace"), "lxml")
+    soup = BeautifulSoup(decode_page(content), "lxml")
     if require_table and soup.find("table") is None:
         logger.error(
             "Conteúdo de %s não contém a tabela esperada. Snippet recebido: %s",

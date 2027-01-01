@@ -18,7 +18,7 @@ from bcb_sgs_fetcher import (
 
 from .fachadas import remendar
 
-# Trechos mínimos no formato das páginas do SGS: latin-1, sem charset declarado.
+# Trechos mínimos no formato das páginas do SGS: cp1252, sem charset declarado.
 BASIC = (
     "<html><body><table><tr><td>Dados básicos da série 7</td></tr>"
     "<tr><td>Nome abreviado</td><td>Índice de preços – variação</td></tr>"
@@ -142,9 +142,9 @@ def test_disco_cheio_ao_gravar_o_json_deixa_o_cache(tmp_path, monkeypatch):
     assert _em_cache(tmp_path) == ["000007_basic.html", "000007_full.html"]
 
 
-def test_parsers_leem_bytes_como_latin_1():
-    assert parse_metadata_basic(BASIC) == parse_metadata_basic(BASIC.decode("latin-1"))
-    assert parse_metadata_full(FULL) == parse_metadata_full(FULL.decode("latin-1"))
+def test_parsers_leem_bytes_sem_adivinhar_a_codificacao():
+    assert parse_metadata_basic(BASIC) == parse_metadata_basic(BASIC.decode("cp1252"))
+    assert parse_metadata_full(FULL) == parse_metadata_full(FULL.decode("cp1252"))
     assert parse_metadata_full(FULL).description[0].value == "Variação"
 
 

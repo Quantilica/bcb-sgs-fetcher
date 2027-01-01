@@ -30,6 +30,7 @@ from bcb_sgs_fetcher import (
     storage,
 )
 from bcb_sgs_fetcher.data import Period
+from bcb_sgs_fetcher.encoding import decode_page
 from bcb_sgs_fetcher.plugin_app import (
     _DEFAULT_OUTPUT,
     console,
@@ -344,7 +345,7 @@ def search(
     with console.status(f'[cyan]Buscando "{text}"...[/cyan]'):
         with ScraperClient() as scraper:
             html = scraper.search_series_by_text(text)
-    soup = BeautifulSoup(html.decode("latin-1"), "lxml")  # o SGS não declara charset
+    soup = BeautifulSoup(decode_page(html), "lxml")  # o SGS não declara charset
     table = soup.find("table")
     if table is None:
         console.print("[yellow]Nenhum resultado encontrado.[/yellow]")
