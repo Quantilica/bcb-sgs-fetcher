@@ -403,7 +403,7 @@ def _patch_pipeline(monkeypatch, fake_bulk):
         def close(self):
             pass
 
-    monkeypatch.setattr(plugin, "ScraperClient", _Client)
+    remendar(monkeypatch, "plugin", "ScraperClient", _Client)
     monkeypatch.setattr(plugin.bulk, "fetch_arvore_grupos", lambda *a, **kw: None)
     monkeypatch.setattr(plugin.bulk, "fetch_series_desativadas", lambda *a, **kw: None)
     monkeypatch.setattr(plugin.bulk, "extract_ids_from_data_dir", lambda d: [1, 2, 3])
@@ -530,7 +530,7 @@ def test_catalogo_sync_sessao_indisponivel_no_passo_4_sai_com_1(monkeypatch, tmp
             raise HttpStatusError("https://sgs/index.jsp", 502)
         return original()
 
-    monkeypatch.setattr(plugin, "ScraperClient", factory)
+    remendar(monkeypatch, "plugin", "ScraperClient", factory)
     result = _sync(tmp_path)
     assert result.exit_code == 1
     assert "sessão do SGS indisponível" in result.output

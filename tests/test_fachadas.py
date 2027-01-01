@@ -1,4 +1,4 @@
-"""``bulk`` continua sendo a porta de entrada."""
+"""``bulk`` e ``plugin`` continuam sendo as portas de entrada."""
 
 from __future__ import annotations
 
@@ -7,12 +7,13 @@ import importlib
 from pathlib import Path
 
 import pytest
+import typer.main
 
-from bcb_sgs_fetcher import bulk, logger
+from bcb_sgs_fetcher import logger, plugin
 
 from .fachadas import MODULOS
 
-_PASTA = Path(bulk.__file__).parent
+_PASTA = Path(plugin.__file__).parent
 
 #: o que os módulos únicos tinham; quem importa das fachadas conta com eles
 _NOMES = {
@@ -29,6 +30,19 @@ _NOMES = {
         looks_like_session_expired manifest_sidecar_path metadata_is_done
         parse_metadata_basic parse_metadata_full re storage table_utils threading time
         write_manifest_sidecar
+    """,
+    "plugin": """
+        Annotated BcbSgsFetcherApp EXIT_SYNC_PARTIAL FetcherApp FetcherInfo
+        FreshnessPolicy MofNCompleteColumn Panel Path Period Progress Rule
+        ScraperClient SgsDataClient SpinnerColumn SummaryRecorder Table TaskID
+        TextColumn TimeElapsedColumn TypeGuard _DEFAULT_OUTPUT _is_period
+        _run_series_sync annotations app arvore_grupos_cmd bcb_list_datasets
+        bcb_path_builder bulk catalogo_sub console dataclasses dt escape
+        extract_ids_cmd extract_table_data fetch fetcher_app get_args get_console
+        interrupted_exit_code logger make_batch_progress metadata metadata_bulk_cmd
+        parse_metadata_basic parse_metadata_full pipeline_cmd search
+        series_desativadas_cmd series_sub setup_rich_logging signal storage
+        sync_exit_code threading typer
     """,
 }
 
@@ -74,3 +88,16 @@ def test_modulos_nao_importam_a_fachada(fachada) -> None:
             if isinstance(no, ast.ImportFrom):
                 alvo = (no.module or "").removeprefix("bcb_sgs_fetcher.")
                 assert alvo != fachada, nome
+
+
+def test_comandos_e_a_ordem_deles() -> None:
+    raiz = typer.main.get_command(plugin.app)
+    assert list(raiz.commands) == ["series", "catalogo"]
+    assert list(raiz.commands["series"].commands) == ["sync", "metadata", "search"]
+    assert list(raiz.commands["catalogo"].commands) == [
+        "arvore-grupos",
+        "series-desativadas",
+        "metadata-bulk",
+        "extract-ids",
+        "sync",
+    ]

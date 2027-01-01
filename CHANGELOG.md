@@ -9,7 +9,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
-- `bulk.py` foi dividido por assunto em módulos `bulk_*` e segue como fachada com os mesmos nomes importáveis. Quem remenda um nome interno em teste precisa remendar o módulo que o usa.
+- `bulk.py` foi dividido por assunto em módulos `bulk_*` e `plugin.py` em módulos `plugin_*`. Os dois seguem como fachadas com os mesmos nomes importáveis; comandos, opções, ajuda e códigos de saída não mudam. Quem remenda um nome interno em teste precisa remendar o módulo que o usa.
 
 ## [0.17.2] - 2027-01-01
 

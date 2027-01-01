@@ -10,6 +10,8 @@ from typer.testing import CliRunner
 
 from bcb_sgs_fetcher import plugin
 
+from .fachadas import remendar
+
 _ANSI_AJUDA = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -33,7 +35,7 @@ def _patch(monkeypatch, successful: int, failed: int) -> None:
     monkeypatch.setattr(
         plugin.bulk, "build_series_freqs", lambda **kw: [(1, "D"), (2, "D")]
     )
-    monkeypatch.setattr(plugin, "SgsDataClient", _FakeClient)
+    remendar(monkeypatch, "plugin", "SgsDataClient", _FakeClient)
     monkeypatch.setattr(
         plugin.bulk, "fetch_data_bulk", lambda *a, **kw: (successful, failed)
     )
@@ -59,7 +61,7 @@ def test_serie_pulada_conta_como_sucesso(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         plugin.bulk, "build_series_freqs", lambda **kw: [(1, "D"), (2, "D")]
     )
-    monkeypatch.setattr(plugin, "SgsDataClient", _FakeClient)
+    remendar(monkeypatch, "plugin", "SgsDataClient", _FakeClient)
 
     def fake_bulk(series_freqs, client, output, **kw):
         # 0 baixadas, 1 falha, 1 pulada (snapshot do dia já existia)
@@ -124,7 +126,7 @@ def test_summary_json_parcial_lista_serie_e_causa(monkeypatch, tmp_path) -> None
     monkeypatch.setattr(
         plugin.bulk, "build_series_freqs", lambda **kw: {1: "D", 2: "D", 3: "M"}
     )
-    monkeypatch.setattr(plugin, "SgsDataClient", _FakeClient)
+    remendar(monkeypatch, "plugin", "SgsDataClient", _FakeClient)
 
     def fake_bulk(series_freqs, client, output, **kw):
         kw["failures"].append(("2", "FetchError: HTTP 403 while fetching x"))

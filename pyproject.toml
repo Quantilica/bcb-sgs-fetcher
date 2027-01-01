@@ -94,7 +94,8 @@ max-statements = 80
 "src/bcb_sgs_fetcher/bulk_catalog.py" = ["C901"]
 "src/bcb_sgs_fetcher/bulk_data.py" = ["C901", "PLR0913"]
 "src/bcb_sgs_fetcher/bulk_metadata.py" = ["C901", "PLR0915", "PLR0913"]
-"src/bcb_sgs_fetcher/plugin.py" = ["C901", "PLR0915", "PLR0913"]
+"src/bcb_sgs_fetcher/plugin_catalogo.py" = ["C901", "PLR0915"]
+"src/bcb_sgs_fetcher/plugin_series.py" = ["PLR0913"]
 "src/bcb_sgs_fetcher/storage.py" = ["PLR0913"]
 # <<< teto de complexidade
 

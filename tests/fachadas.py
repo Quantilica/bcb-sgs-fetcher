@@ -1,4 +1,4 @@
-"""A fachada ``bulk`` e os módulos que ela reúne, para os testes."""
+"""As fachadas ``bulk`` e ``plugin`` e os módulos que elas reúnem, para os testes."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ MODULOS = {
         "bulk_ids",
         "bulk_metadata",
     ),
+    "plugin": ("plugin_app", "plugin_catalogo", "plugin_series"),
 }
 
 
