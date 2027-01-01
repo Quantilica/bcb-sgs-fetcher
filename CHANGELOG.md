@@ -7,6 +7,10 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Uma página de metadados que o parser não conseguia ler podia ficar em cache para sempre. Agora todo erro de interpretação tira os dois HTML do cache para a próxima rodada baixar de novo. Eles são movidos para `metadata/.quarentena/` (pasta oculta, que a varredura do bruto ignora), e não mais apagados, porque o erro não distingue página ruim de defeito do parser.
+
 ### Alterado
 
 - `bulk.py` foi dividido por assunto em módulos `bulk_*` e `plugin.py` em módulos `plugin_*`. Os dois seguem como fachadas com os mesmos nomes importáveis; comandos, opções, ajuda e códigos de saída não mudam. Quem remenda um nome interno em teste precisa remendar o módulo que o usa.
