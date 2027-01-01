@@ -9,7 +9,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
-- **O que era cópia local passa a vir do `quantilica-core` (kit do fetcher).** `cli.py` usa `load_host_app`/`standalone_main`. Os testes próprios ficam. Nada muda na saída dos comandos. O piso sobe para `quantilica-core>=0.40.0`.
+- **O que era cópia local passa a vir do `quantilica-core` (kit do fetcher).** `cli.py` usa `load_host_app`/`standalone_main`. Os testes próprios ficam. Nada muda na saída dos comandos. O piso sobe para `quantilica-core>=0.45.0`.
 
 ## [0.17.1] - 2026-12-23
 

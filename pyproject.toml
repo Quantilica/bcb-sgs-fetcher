@@ -33,7 +33,8 @@ dependencies = [
     "lxml>=6.0.1",
     "markdownify>=0.13",
     # 0.40.0: quantilica.core.standalone, lazy_convert e testing.
-    "quantilica-core>=0.40.0",
+    # 0.45.0: a CLI autônoma expande os argumentos no Windows.
+    "quantilica-core>=0.45.0",
 ]
 
 [project.urls]
@@ -52,7 +53,7 @@ dev = [
     "pyright>=1.1.400",
     "pytest-cov>=7.1",
     "pytest>=8.0.0",
-    "quantilica-core[docs]>=0.40.0",
+    "quantilica-core[docs]>=0.45.0",
     "ruff>=0.9.0",
     # Só para os testes: tests/test_cli.py e tests/test_bulk.py exercitam a
     # CLI via plugin Typer. Nunca em [project].dependencies — o plugin consome
