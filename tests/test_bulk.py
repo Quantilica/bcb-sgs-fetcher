@@ -25,6 +25,8 @@ from bcb_sgs_fetcher.bulk import (
 from bcb_sgs_fetcher.cli import main
 from bcb_sgs_fetcher.models import SeriesMetadataBasic, SeriesMetadataFull
 
+from .fachadas import remendar
+
 _LISTING_TEMPLATE = """
 <table id="tabelaSeries">
   <thead>
@@ -648,8 +650,8 @@ def test_fetch_metadata_bulk_renews_session(tmp_path, monkeypatch):
     monkeypatch.setattr(ScraperClient, "request_metadata_html", flaky)
     basic = SeriesMetadataBasic(series_id=1)
     full = SeriesMetadataFull()
-    monkeypatch.setattr(bulk, "parse_metadata_basic", lambda html: basic)
-    monkeypatch.setattr(bulk, "parse_metadata_full", lambda html: full)
+    remendar(monkeypatch, "bulk", "parse_metadata_basic", lambda html: basic)
+    remendar(monkeypatch, "bulk", "parse_metadata_full", lambda html: full)
 
     scraper = ScraperClient(transport=transport)
     try:
@@ -678,11 +680,16 @@ def test_fetch_metadata_bulk_uses_shared_global_limiter(tmp_path, monkeypatch):
             captured.append(kwargs.get("shared_limiter"))
             super().__init__(**kwargs)
 
-    monkeypatch.setattr(bulk, "ScraperClient", RecordingScraper)
-    monkeypatch.setattr(
-        bulk, "parse_metadata_basic", lambda html: SeriesMetadataBasic(series_id=1)
+    remendar(monkeypatch, "bulk", "ScraperClient", RecordingScraper)
+    remendar(
+        monkeypatch,
+        "bulk",
+        "parse_metadata_basic",
+        lambda html: SeriesMetadataBasic(series_id=1),
     )
-    monkeypatch.setattr(bulk, "parse_metadata_full", lambda html: SeriesMetadataFull())
+    remendar(
+        monkeypatch, "bulk", "parse_metadata_full", lambda html: SeriesMetadataFull()
+    )
 
     transport = httpx2.MockTransport(
         lambda r: httpx2.Response(
@@ -739,8 +746,10 @@ def test_fetch_metadata_bulk_retries_on_series_mismatch(tmp_path, monkeypatch):
         # First attempt: SGS serves the wrong (off-by-N) series.
         return SeriesMetadataBasic(series_id=999 if calls["n"] == 1 else 7)
 
-    monkeypatch.setattr(bulk, "parse_metadata_basic", basic_by_call)
-    monkeypatch.setattr(bulk, "parse_metadata_full", lambda _html: SeriesMetadataFull())
+    remendar(monkeypatch, "bulk", "parse_metadata_basic", basic_by_call)
+    remendar(
+        monkeypatch, "bulk", "parse_metadata_full", lambda _html: SeriesMetadataFull()
+    )
 
     scraper = ScraperClient(transport=transport)
     try:

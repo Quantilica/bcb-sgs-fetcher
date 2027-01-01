@@ -20,6 +20,8 @@ from bcb_sgs_fetcher import ScraperClient, bulk, plugin
 from bcb_sgs_fetcher import scraper as scraper_mod
 from bcb_sgs_fetcher.models import SeriesMetadataBasic, SeriesMetadataFull
 
+from .fachadas import remendar
+
 runner = CliRunner()
 
 
@@ -52,12 +54,15 @@ def fake_metadata(monkeypatch):
         return {"basic": b"<basic/>", "full": b"<full/>"}
 
     monkeypatch.setattr(ScraperClient, "request_metadata_html", request)
-    monkeypatch.setattr(
-        bulk,
+    remendar(
+        monkeypatch,
+        "bulk",
         "parse_metadata_basic",
         lambda html: SeriesMetadataBasic(series_id=_current_id(requested)),
     )
-    monkeypatch.setattr(bulk, "parse_metadata_full", lambda html: SeriesMetadataFull())
+    remendar(
+        monkeypatch, "bulk", "parse_metadata_full", lambda html: SeriesMetadataFull()
+    )
     monkeypatch.setattr(bulk.time, "sleep", lambda _s: None)
     return requested
 
@@ -79,7 +84,7 @@ def _write_done(dest, series_id: int, *, sidecar: bool = True) -> None:
 def test_renew_que_falha_conta_a_serie_como_falha_e_o_worker_segue(
     tmp_path, monkeypatch, fake_metadata
 ):
-    monkeypatch.setattr(bulk, "_RENEW_BACKOFF_BASE", 7.0)
+    remendar(monkeypatch, "bulk", "_RENEW_BACKOFF_BASE", 7.0)
     renews = {"n": 0}
     first_try = {"done": False}
 
@@ -122,8 +127,8 @@ def test_renew_que_falha_conta_a_serie_como_falha_e_o_worker_segue(
 
 
 def test_backoff_da_renovacao_dobra_e_tem_teto(tmp_path, monkeypatch, fake_metadata):
-    monkeypatch.setattr(bulk, "_RENEW_BACKOFF_BASE", 10.0)
-    monkeypatch.setattr(bulk, "_RENEW_BACKOFF_MAX", 25.0)
+    remendar(monkeypatch, "bulk", "_RENEW_BACKOFF_BASE", 10.0)
+    remendar(monkeypatch, "bulk", "_RENEW_BACKOFF_MAX", 25.0)
     monkeypatch.setattr(
         ScraperClient,
         "request_metadata_html",
@@ -158,7 +163,7 @@ def test_backoff_da_renovacao_dobra_e_tem_teto(tmp_path, monkeypatch, fake_metad
 def test_construcao_do_cliente_do_worker_que_falha_nao_derruba_o_pipeline(
     tmp_path, monkeypatch, fake_metadata
 ):
-    monkeypatch.setattr(bulk, "_RENEW_BACKOFF_BASE", 0.0)
+    remendar(monkeypatch, "bulk", "_RENEW_BACKOFF_BASE", 0.0)
     real = bulk.ScraperClient
     built = {"n": 0}
 
@@ -169,7 +174,7 @@ def test_construcao_do_cliente_do_worker_que_falha_nao_derruba_o_pipeline(
         return real(**kwargs)
 
     scraper = ScraperClient(transport=_ok_transport())
-    monkeypatch.setattr(bulk, "ScraperClient", factory)
+    remendar(monkeypatch, "bulk", "ScraperClient", factory)
     try:
         ok, failed = bulk.fetch_metadata_bulk(
             [1, 2], scraper, tmp_path, sleeptime=0, workers=1
@@ -307,12 +312,15 @@ def test_interrupcao_para_limpo_e_a_rodada_seguinte_continua(tmp_path, monkeypat
         return {"basic": b"<basic/>", "full": b"<full/>"}
 
     monkeypatch.setattr(ScraperClient, "request_metadata_html", request)
-    monkeypatch.setattr(
-        bulk,
+    remendar(
+        monkeypatch,
+        "bulk",
         "parse_metadata_basic",
         lambda html: SeriesMetadataBasic(series_id=current["id"]),
     )
-    monkeypatch.setattr(bulk, "parse_metadata_full", lambda html: SeriesMetadataFull())
+    remendar(
+        monkeypatch, "bulk", "parse_metadata_full", lambda html: SeriesMetadataFull()
+    )
 
     scraper = ScraperClient(transport=_ok_transport())
     finished: list[tuple[int, str]] = []
@@ -395,7 +403,7 @@ def _patch_pipeline(monkeypatch, fake_bulk):
         def close(self):
             pass
 
-    monkeypatch.setattr(plugin, "ScraperClient", _Client)
+    remendar(monkeypatch, "plugin", "ScraperClient", _Client)
     monkeypatch.setattr(plugin.bulk, "fetch_arvore_grupos", lambda *a, **kw: None)
     monkeypatch.setattr(plugin.bulk, "fetch_series_desativadas", lambda *a, **kw: None)
     monkeypatch.setattr(plugin.bulk, "extract_ids_from_data_dir", lambda d: [1, 2, 3])
@@ -522,7 +530,7 @@ def test_catalogo_sync_sessao_indisponivel_no_passo_4_sai_com_1(monkeypatch, tmp
             raise HttpStatusError("https://sgs/index.jsp", 502)
         return original()
 
-    monkeypatch.setattr(plugin, "ScraperClient", factory)
+    remendar(monkeypatch, "plugin", "ScraperClient", factory)
     result = _sync(tmp_path)
     assert result.exit_code == 1
     assert "sessão do SGS indisponível" in result.output

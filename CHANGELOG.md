@@ -5,6 +5,12 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Alterado
+
+- `bulk.py` foi dividido por assunto em módulos `bulk_*` e `plugin.py` em módulos `plugin_*`. Os dois seguem como fachadas com os mesmos nomes importáveis; comandos, opções, ajuda e códigos de saída não mudam. Quem remenda um nome interno em teste precisa remendar o módulo que o usa.
+
 ## [0.17.2] - 2027-01-01
 
 ### Alterado
