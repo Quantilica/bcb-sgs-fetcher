@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import threading
 import time
@@ -51,6 +52,27 @@ def _unlink_artifact(path: Path) -> None:
             orphan for the ephemeral uploader).
     """
     path.unlink(missing_ok=True)
+    manifest_sidecar_path(path).unlink(missing_ok=True)
+
+
+def _quarantine_artifact(path: Path) -> None:
+    """Move an HTML page that did not serve out of the cache, keeping it.
+
+    A parser error does not tell a bad page apart from a defect of our
+    parser, so the page is never deleted: it goes to ``.quarentena/`` (hidden,
+    so that who sweeps the raw data tree does not take it for data), named
+    after its content (a later failure does not overwrite an earlier page,
+    and the same page is not kept twice). The next run downloads it again.
+
+    Args:
+        path: The HTML file; its manifest sidecar is removed.
+    """
+    if path.exists():
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        target = path.parent / ".quarentena" / f"{path.name}.{digest}"
+        target.parent.mkdir(exist_ok=True)
+        path.replace(target)
+        logger.warning("Moved %s to %s", path.name, target)
     manifest_sidecar_path(path).unlink(missing_ok=True)
 
 
@@ -139,13 +161,13 @@ def fetch_metadata_bulk(
       skipped when both already exist).
     - ``dest_dir/{id:06d}.json`` (parsed combined metadata).
 
-    On parse failure the HTML files are removed so the next run
-    re-fetches them.  On session-level errors the session is renewed up
-    to *max_session_retries* times before giving up on that series.  A
-    renewal that itself fails counts the series as failed and the worker
-    moves on; before its next series the worker waits (exponentially,
-    capped) and tries to renew again, so a portal that is down is not
-    hammered.
+    On parse failure the HTML files are moved to ``dest_dir/.quarentena/``
+    (never deleted) so the next run re-fetches them.  On session-level errors
+    the session is renewed up to *max_session_retries* times before giving up
+    on that series.  A renewal that itself fails counts the series as failed
+    and the worker moves on; before its next series the worker waits
+    (exponentially, capped) and tries to renew again, so a portal that is down
+    is not hammered.
 
     With *skip_existing*, a series whose combined JSON (or, once the file
     was handed off, its manifest sidecar) is already on disk is skipped,
@@ -426,7 +448,9 @@ def _fetch_one_metadata(
         )
 
     try:
-        basic = parse_metadata_basic(html[BASIC].decode("latin-1"))
+        basic = parse_metadata_basic(html[BASIC])
+    except MemoryError:
+        raise  # the machine failed, not the page
     except ValueError as exc:
         logger.error(
             "Structural error parsing basic metadata for series %d "
@@ -434,8 +458,8 @@ def _fetch_one_metadata(
             series_id,
             exc,
         )
-        _unlink_artifact(dest_basic)
-        _unlink_artifact(dest_full)
+        _quarantine_artifact(dest_basic)
+        _quarantine_artifact(dest_full)
         raise
     except Exception as exc:
         logger.error(
@@ -443,19 +467,21 @@ def _fetch_one_metadata(
             series_id,
             exc,
         )
-        _unlink_artifact(dest_basic)
-        _unlink_artifact(dest_full)
+        _quarantine_artifact(dest_basic)
+        _quarantine_artifact(dest_full)
         return False
 
     if basic.series_id != series_id:
-        _unlink_artifact(dest_basic)
-        _unlink_artifact(dest_full)
+        _quarantine_artifact(dest_basic)
+        _quarantine_artifact(dest_full)
         raise SeriesMismatchError(
             f"requested series {series_id} but SGS returned {basic.series_id}"
         )
 
     try:
-        full = parse_metadata_full(html[FULL].decode("latin-1"))
+        full = parse_metadata_full(html[FULL])
+    except MemoryError:
+        raise
     except ValueError as exc:
         logger.error(
             "Structural error parsing full metadata for series %d "
@@ -463,8 +489,8 @@ def _fetch_one_metadata(
             series_id,
             exc,
         )
-        _unlink_artifact(dest_basic)
-        _unlink_artifact(dest_full)
+        _quarantine_artifact(dest_basic)
+        _quarantine_artifact(dest_full)
         raise
     except Exception as exc:
         logger.error(
@@ -472,6 +498,8 @@ def _fetch_one_metadata(
             series_id,
             exc,
         )
+        _quarantine_artifact(dest_basic)
+        _quarantine_artifact(dest_full)
         return False
 
     storage.write_combined_metadata(
