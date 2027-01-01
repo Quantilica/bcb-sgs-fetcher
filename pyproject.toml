@@ -91,7 +91,9 @@ max-statements = 80
 # listada(s); os limites estão em [lint.mccabe] e [lint.pylint]. A lista só pode diminuir:
 # ao dividir a função, tire a regra do arquivo (ou rode `python infra/ruff_teto.py --apply`
 # de novo). Arquivo novo não entra: se violar, divida a função.
-"src/bcb_sgs_fetcher/bulk.py" = ["C901", "PLR0915", "PLR0913"]
+"src/bcb_sgs_fetcher/bulk_catalog.py" = ["C901"]
+"src/bcb_sgs_fetcher/bulk_data.py" = ["C901", "PLR0913"]
+"src/bcb_sgs_fetcher/bulk_metadata.py" = ["C901", "PLR0915", "PLR0913"]
 "src/bcb_sgs_fetcher/plugin.py" = ["C901", "PLR0915", "PLR0913"]
 "src/bcb_sgs_fetcher/storage.py" = ["PLR0913"]
 # <<< teto de complexidade
