@@ -24,6 +24,7 @@ from ..constants import (
     START,
     THEME_HIERARCHY,
 )
+from ..encoding import decode_page
 from ..models import (
     DescriptionField,
     DisseminationField,
@@ -48,13 +49,13 @@ def _need_tag(found: object, what: str) -> Tag:
     return found
 
 
-def _decode_page(html: str | bytes) -> str:
+def _page_text(html: str | bytes) -> str:
     """Decode the raw bytes of an SGS page; text is returned as it is.
 
-    The pages are latin-1 and declare no charset, so handing the bytes to
-    BeautifulSoup would make it guess (and guess UTF-8).
+    The pages declare no charset, so handing the bytes to BeautifulSoup would
+    make it guess (and guess UTF-8).
     """
-    return html.decode("latin-1") if isinstance(html, bytes) else html
+    return decode_page(html) if isinstance(html, bytes) else html
 
 
 # BASIC METADATA PARSER =======================================================
@@ -128,7 +129,7 @@ def parse_metadata_basic(html: str | bytes) -> SeriesMetadataBasic:
     Raises:
         ValueError: If the table or rows are not found in the HTML.
     """
-    soup = BeautifulSoup(_decode_page(html), "lxml")
+    soup = BeautifulSoup(_page_text(html), "lxml")
     table = soup.find("table")
     if table is None:
         raise ValueError(
@@ -288,7 +289,7 @@ def parse_metadata_full(html: str | bytes) -> SeriesMetadataFull:
     Raises:
         ValueError: If the expected metadata tables are not found.
     """
-    soup = BeautifulSoup(_decode_page(html), "lxml")
+    soup = BeautifulSoup(_page_text(html), "lxml")
     tables = soup.select("center > table")
     if not tables or len(tables) < 5:
         raise ValueError(

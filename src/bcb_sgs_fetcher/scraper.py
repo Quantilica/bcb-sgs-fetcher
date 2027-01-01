@@ -29,6 +29,7 @@ from quantilica.core.retry import RetryError, exponential_delay, with_retry
 
 from . import logger
 from .constants import BASIC, FULL
+from .encoding import decode_page
 
 BASE_URL = "https://www3.bcb.gov.br/sgspub"
 
@@ -60,8 +61,8 @@ SESSION_EXPIRED_MARKERS: tuple[str, ...] = (
 )
 
 # Structural marker present only in the "Dados básicos da série" iframe
-# (cmiDadosBasicos). The SGS pages are latin-1 without a declared charset;
-# the marker is matched against the latin-1 decoding.
+# (cmiDadosBasicos). The SGS pages declare no charset; the marker is matched
+# against the text given by decode_page.
 BASIC_IFRAME_MARKER = "Dados básicos da série"
 
 # Status codes that usually mean the session/cookie is no longer accepted.
@@ -140,7 +141,7 @@ def looks_like_session_expired(
         # Only treat as expired when the body is a small HTML shell
         # (redirects to the index land on a login/frameset page).
         return b"<html" in content[:2048].lower()
-    body = content[:8192].decode("latin-1", errors="replace").lower()
+    body = decode_page(content[:8192]).lower()
     return any(marker in body for marker in SESSION_EXPIRED_MARKERS)
 
 
@@ -174,9 +175,7 @@ def validate_metadata_iframe(
         raise SessionExpiredError(
             f"SGS returned a session-expired page for the {label} iframe"
         )
-    if require_basic_marker and BASIC_IFRAME_MARKER not in content.decode(
-        "latin-1", errors="replace"
-    ):
+    if require_basic_marker and BASIC_IFRAME_MARKER not in decode_page(content):
         raise SessionExpiredError(
             f"SGS {label} iframe is missing the expected marker "
             f"({BASIC_IFRAME_MARKER!r}); possible session/WAF page"
@@ -583,7 +582,7 @@ class ScraperClient(HttpClient):
                     _MAX_SESSION_RENEWALS_PER_CALL,
                 )
                 self.renew()
-        snippet = last_content[:1024].decode("latin-1", errors="replace")
+        snippet = decode_page(last_content[:1024])
         logger.error(
             "SGS session could not be renewed after %d attempts. Response snippet: %s",
             _MAX_SESSION_RENEWALS_PER_CALL,

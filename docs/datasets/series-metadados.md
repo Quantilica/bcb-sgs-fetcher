@@ -11,7 +11,7 @@ dataset:
   cobertura: {inicio: "2026-12", fim: em-curso}
   unidade: "uma série cadastrada no SGS"
   granularidade: {espacial: "não se aplica", temporal: "retrato por mês de coleta"}
-  formato_bruto: "JSON combinado `{id:06d}.json` e quadros HTML brutos `{id:06d}_basic.html` / `{id:06d}_full.html` em latin-1 (sem charset declarado)"
+  formato_bruto: "JSON combinado `{id:06d}.json` e quadros HTML brutos `{id:06d}_basic.html` / `{id:06d}_full.html` em cp1252 (sem charset declarado)"
   lake: {estado: so-bruto, particoes: [], chave: [], colunas: null}
   dados_pessoais: "nenhum"
   eras: []
@@ -39,7 +39,7 @@ Metadados cadastrais e metodológicos de todas as séries ativas e desativadas d
 | Cobertura | 2026-12 a em-curso |
 | Unidade (uma linha) | uma série cadastrada no SGS |
 | Granularidade | espacial: não se aplica; temporal: retrato por mês de coleta |
-| Formato bruto | JSON combinado `{id:06d}.json` e quadros HTML brutos `{id:06d}_basic.html` / `{id:06d}_full.html` em latin-1 (sem charset declarado) |
+| Formato bruto | JSON combinado `{id:06d}.json` e quadros HTML brutos `{id:06d}_basic.html` / `{id:06d}_full.html` em cp1252 (sem charset declarado) |
 | Estado no lake | so-bruto |
 | Partições | — |
 | Chave | — |
@@ -54,6 +54,8 @@ Metadados cadastrais e metodológicos de todas as séries ativas e desativadas d
 
 - Origem: interface web do SGS (`www3.bcb.gov.br/sgspub/`). O comando `catalogo sync` percorre a árvore de grupos, baixa a lista de séries desativadas, extrai os identificadores para `ids.txt` e coleta os dois quadros de metadados por série em `<output>/bcb-sgs_YYYY-MM/metadata/`.
 - Em lote (`catalogo sync` / `metadata-bulk`), o fetcher grava os HTMLs originais (`{id:06d}_basic.html`, `{id:06d}_full.html`) e o JSON consolidado (`{id:06d}.json`). O comando individual (`series metadata`) grava só o JSON consolidado.
+- Os quadros não declaram charset e são lidos como cp1252 (aspas curvas, travessões, marcadores e euro); os cinco bytes sem definição no cp1252 valem o caractere latin-1. O JSON é UTF-8.
+- Até a versão 0.17.2 a leitura era latin-1, e esses caracteres saíam como controles (U+0080 a U+009F) em nomes, temas, abreviações, descrições e metodologia. Os metadados baixados antes não mudam: quem compara textos entre meses vê a correção como mudança.
 - A extração em lote utiliza detecção de sessão expirada e comparação de identificador retornado (`SeriesMismatchError`), reabrindo a sessão quando o servidor entrega outra série em resposta com estado compartilhado.
 
 ## Conteúdo

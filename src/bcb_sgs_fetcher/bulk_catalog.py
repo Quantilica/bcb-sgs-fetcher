@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 from . import logger, storage
 from .bulk_html import _parse_validated_html
+from .encoding import decode_page
 from .reader import arvore_grupos as ag_reader
 from .reader import table_utils
 from .scraper import ScraperClient
@@ -100,7 +101,7 @@ def fetch_arvore_grupos(
 
     for file in sorted(dest_dir.glob("*-*.html")):
         try:
-            soup = BeautifulSoup(file.read_text(encoding="latin-1"), "lxml")
+            soup = BeautifulSoup(decode_page(file.read_bytes()), "lxml")
             subgroup_links = ag_reader.extract_grupo_links(soup)
         except Exception as exc:
             logger.error("Failed to parse %s: %s", file, exc)
@@ -167,7 +168,7 @@ def _fetch_grupo_series_pages(
         storage.save_bytes(content, dest_file)
         init_done = True
 
-    soup = BeautifulSoup(content.decode("latin-1"), "lxml")
+    soup = BeautifulSoup(decode_page(content), "lxml")
     n_pages = table_utils.get_n_pages(soup)
     if on_page is not None:
         on_page(grupo_nome, 1, n_pages)
@@ -264,7 +265,7 @@ def fetch_series_desativadas(
         )
     storage.save_bytes(content, dest_file)
 
-    soup = BeautifulSoup(content.decode("latin-1"), "lxml")
+    soup = BeautifulSoup(decode_page(content), "lxml")
     n_pages = table_utils.get_n_pages(soup)
     logger.debug("Found %d pages of disabled series", n_pages)
     if on_page is not None:
