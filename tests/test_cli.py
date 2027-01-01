@@ -79,3 +79,35 @@ def test_series_sync_help(capsys) -> None:
     assert "--period" in out
     assert "--ids-file" in out
     assert "--skip-existing" in out
+
+
+def test_series_search_le_a_pagina_em_latin_1(monkeypatch):
+    from typer.testing import CliRunner
+
+    from bcb_sgs_fetcher import plugin_series
+    from bcb_sgs_fetcher.plugin import app
+
+    pagina = (
+        "<table><thead><tr><th>Cód.</th><th>Nome completo</th><th>Per.</th>"
+        "<th>Início dd/MM/aaaa</th><th>Últ. valor</th></tr></thead>"
+        "<tr><td>433</td><td>Inflação</td><td>A</td><td>02/01/1980</td>"
+        "<td>2026</td></tr></table>"
+    ).encode("latin-1")
+    monkeypatch.setattr(
+        plugin_series.ScraperClient, "__enter__", lambda self: self, raising=False
+    )
+    monkeypatch.setattr(
+        plugin_series.ScraperClient, "__init__", lambda self, *a, **k: None
+    )
+    monkeypatch.setattr(
+        plugin_series.ScraperClient, "__exit__", lambda *a: None, raising=False
+    )
+    monkeypatch.setattr(
+        plugin_series.ScraperClient, "search_series_by_text", lambda self, t: pagina
+    )
+
+    resultado = CliRunner().invoke(app, ["series", "search", "ipca"])
+
+    assert resultado.exit_code == 0, resultado.output
+    assert "433" in resultado.output
+    assert "Inflação" in resultado.output

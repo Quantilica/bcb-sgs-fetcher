@@ -344,7 +344,7 @@ def search(
     with console.status(f'[cyan]Buscando "{text}"...[/cyan]'):
         with ScraperClient() as scraper:
             html = scraper.search_series_by_text(text)
-    soup = BeautifulSoup(html, "lxml")
+    soup = BeautifulSoup(html.decode("latin-1"), "lxml")  # o SGS não declara charset
     table = soup.find("table")
     if table is None:
         console.print("[yellow]Nenhum resultado encontrado.[/yellow]")

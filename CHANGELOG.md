@@ -10,6 +10,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Corrigido
 
 - `series metadata ID` falhava com as páginas do SGS (latin-1 sem charset declarado): `parse_metadata_basic` e `parse_metadata_full` passam a decodificar `bytes` como latin-1, a mesma decodificação do lote, cuja saída não muda.
+- `series search` respondia "Nenhum resultado encontrado" mesmo com resultados, porque a página (latin-1 sem charset declarado) era lida como UTF-8.
 - Uma página de metadados que o parser não conseguia ler podia ficar em cache para sempre. Agora todo erro de interpretação tira os dois HTML do cache para a próxima rodada baixar de novo. Eles são movidos para `metadata/.quarentena/` (pasta oculta, que a varredura do bruto ignora), e não mais apagados, porque o erro não distingue página ruim de defeito do parser.
 
 ### Alterado
